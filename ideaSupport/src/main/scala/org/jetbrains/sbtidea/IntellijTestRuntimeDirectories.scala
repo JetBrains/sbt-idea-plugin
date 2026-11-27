@@ -30,15 +30,16 @@ final class IntellijTestRuntimeDirectories private (ideaHome: Path) {
 
   /**
    * Replaces IntelliJ Platform system, config, log, and plugin-discovery VM options in `forkOptions`
-   * with directories unique to `runtimeId`. Generated selector/properties-file defaults follow the new config;
-   * separately configured values, unrelated JVM options, and other fork settings are preserved.
+   * with directories unique to `runtimeId`. Generated selector, properties-file, and welcome-project defaults follow
+   * the new config; separately configured values, unrelated JVM options, and other fork settings are preserved.
    */
   def applyTo(forkOptions: ForkOptions, runtimeId: String): ForkOptions = {
     val directories = forRuntimeId(runtimeId)
     val directoryOptions = directories.jvmOptions :+ s"-Didea.plugins.path=${pluginsDirectory(directories.config)}"
     val previousOptions = forkOptions.runJVMOptions
-    val previousDefaults = IntellijRuntimeProperties.value(previousOptions, "idea.config.path")
-      .map(config => IntellijRuntimeProperties.defaults(Paths.get(config)).toMap).getOrElse(Map.empty[String, String])
+    val previousConfig = IntellijRuntimeProperties.value(previousOptions, "idea.config.path").map(config => Paths.get(config))
+    val previousDefaults = previousConfig
+      .map(config => IntellijRuntimeProperties.defaults(config).toMap).getOrElse(Map.empty[String, String])
     val propertiesOptions = IntellijRuntimeProperties.defaults(directories.config).map { case (key, defaultValue) =>
       // ForkOptions carries strings, not provenance. Values matching the old defaults are managed;
       // a different effective value is an explicit override and must survive relocation.
@@ -46,11 +47,18 @@ final class IntellijTestRuntimeDirectories private (ideaHome: Path) {
         .filterNot(value => previousDefaults.get(key).contains(value)).getOrElse(defaultValue)
       s"-D$key=$value"
     }
+    // Relocate this default only when present: other IDE products do not receive idea.project.path.
+    val welcomeProjectOption = IntellijRuntimeProperties.value(previousOptions, "idea.project.path").map { previousValue =>
+      val previousDefault = previousConfig.map(_.resolve("projects").toString)
+      val value = if (previousDefault.contains(previousValue)) directories.config.resolve("projects").toString else previousValue
+      s"-Didea.project.path=$value"
+    }
     val retainedOptions = forkOptions.runJVMOptions.filterNot(option =>
       isIntellijDirectoryOption(option) || option.startsWith("-Didea.plugins.path=") ||
         IntellijRuntimeProperties.isOption(option, IntellijRuntimeProperties.Selector) ||
-        IntellijRuntimeProperties.isOption(option, IntellijRuntimeProperties.PropertiesFile))
-    forkOptions.withRunJVMOptions(retainedOptions ++ directoryOptions ++ propertiesOptions)
+        IntellijRuntimeProperties.isOption(option, IntellijRuntimeProperties.PropertiesFile) ||
+        IntellijRuntimeProperties.isOption(option, "idea.project.path"))
+    forkOptions.withRunJVMOptions(retainedOptions ++ directoryOptions ++ propertiesOptions ++ welcomeProjectOption)
   }
 }
 

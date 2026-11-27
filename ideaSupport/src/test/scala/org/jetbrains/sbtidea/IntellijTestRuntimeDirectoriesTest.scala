@@ -45,17 +45,21 @@ class IntellijTestRuntimeDirectoriesTest extends AnyFunSuite with Matchers {
     )
     property(isolated, "idea.paths.selector") should fullyMatch regex "SbtIdeaPlugin-[0-9a-f]{16}"
     property(isolated, "idea.properties.file") shouldBe ideaHome.resolve("test-config-run-42/idea.properties").toString
+    isolated.runJVMOptions.exists(_.startsWith("-Didea.project.path=")) shouldBe false
   }
 
-  test("relocates inherited generated properties defaults, including repeated runtime isolation") {
+  test("relocates inherited generated runtime defaults, including repeated runtime isolation") {
     val original = forkOptions()
     val isolated = directories.applyTo(original, "first")
     val relocated = directories.applyTo(isolated, "second")
     property(isolated, "idea.paths.selector") should not be property(original, "idea.paths.selector")
     property(relocated, "idea.paths.selector") should not be property(isolated, "idea.paths.selector")
     property(relocated, "idea.properties.file") shouldBe ideaHome.resolve("test-config-second/idea.properties").toString
+    property(isolated, "idea.project.path") shouldBe ideaHome.resolve("test-config-first/projects").toString
+    property(relocated, "idea.project.path") shouldBe ideaHome.resolve("test-config-second/projects").toString
     relocated.runJVMOptions.count(_.startsWith("-Didea.properties.file=")) shouldBe 1
     relocated.runJVMOptions.count(_.startsWith("-Didea.paths.selector=")) shouldBe 1
+    relocated.runJVMOptions.count(_.startsWith("-Didea.project.path=")) shouldBe 1
   }
 
   test("preserves explicit properties-file and selector overrides during runtime isolation") {
@@ -64,6 +68,15 @@ class IntellijTestRuntimeDirectoriesTest extends AnyFunSuite with Matchers {
     property(isolated, "idea.properties.file") shouldBe "custom file.properties"
     property(isolated, "idea.paths.selector") shouldBe "ExplicitProfile"
     property(isolated, "idea.config.path") shouldBe ideaHome.resolve("test-config-custom").toString
+  }
+
+  test("preserves an explicit project path during repeated runtime isolation") {
+    val original = forkOptions(Seq("-Didea.project.path=custom projects"))
+    val isolated = directories.applyTo(original, "first")
+    val relocated = directories.applyTo(isolated, "second")
+    property(isolated, "idea.project.path") shouldBe "custom projects"
+    property(relocated, "idea.project.path") shouldBe "custom projects"
+    relocated.runJVMOptions.count(_.startsWith("-Didea.project.path=")) shouldBe 1
   }
 
   private def forkOptions(extraOptions: Seq[String] = Nil): ForkOptions = {

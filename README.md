@@ -608,6 +608,33 @@ development defaults. An explicit sbt assignment to the flag overrides its JVM-p
 Without either, isolation is enabled. Tests and indexing remain isolated. Shared development mode
 assumes sequential use; it does not make concurrent access safe or share SDK-scoped installed plugins.
 
+#### Welcome project directory
+
+IntelliJ IDEA launches, including test JVMs, default `idea.project.path` to
+`<selected config directory>/projects`. The IDE's on-disk welcome-screen project is separate from
+the default project used as a settings template. Development instances create the welcome project at
+`<intellijPluginDirectory>/runtime/<product-build>/<checkoutHash>/dev/config/projects/IdeaHome`,
+instead of `~/IdeaProjects/IdeaHome`. Shared development mode and exact config-directory overrides
+also determine this location. Searchable-options indexing uses its own config, and split-mode
+frontends use their selected client config. Tests normally do not open the welcome project, but
+tests exercising its APIs use their selected test config. Legacy IDEA edition aliases use the same
+default; other IDE products retain their existing defaults.
+
+IntelliJ gives a saved **Default project directory** preference precedence over this startup default.
+An explicit VM option can replace the default when no such preference is saved:
+
+```scala
+customIntellijVMOptions := customIntellijVMOptions.value
+  .withExtraOption("-Didea.project.path=/absolute/path/to/idea-projects")
+```
+
+Use `Test / customIntellijVMOptions` to override only test JVMs.
+
+The property selects the projects **base** directory; IntelliJ appends `IdeaHome`. Generating launch
+options creates no project directories. Existing projects are preserved without automatic migration
+or deletion. Regenerate IDEA launch configurations with `createIDEARunConfiguration` or an sbt refresh
+after updating the plugin or changing these paths.
+
 #### Custom properties isolation
 
 Dev IDEA, tests (sbt and generated JUnit configurations), and indexing use

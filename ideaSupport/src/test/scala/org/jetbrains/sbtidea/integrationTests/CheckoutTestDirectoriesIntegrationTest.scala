@@ -180,7 +180,7 @@ class CheckoutTestDirectoriesIntegrationTest extends SbtIdeaPluginIntegrationTes
     runSbtProcess(commands, second, vmOptions = Seq("-Dsbtidea.dev.sharedDirectories=true", s"-DdirectoryProbe.build=$secondBuild"))
     val firstPaths = readProperties(first / "settings.properties")
     val secondPaths = readProperties(second / "settings.properties")
-    Seq("idea.paths.selector", "idea.properties.file").foreach { key =>
+    Seq("idea.paths.selector", "idea.properties.file", "idea.project.path").foreach { key =>
       assertProperty(secondPaths, "dev." + key, firstPaths.getProperty("dev." + key),
         "Shared development configs must reuse properties defaults across builds and checkouts")
     }
@@ -856,6 +856,8 @@ class CheckoutTestDirectoriesIntegrationTest extends SbtIdeaPluginIntegrationTes
     observed.getProperty("idea.paths.selector") should fullyMatch regex "SbtIdeaPlugin-[0-9a-f]{16}"
     assertProperty(observed, "idea.properties.file",
       new File(settings.getProperty("idea.config.path"), "idea.properties").getPath, "Test properties follow the selected config")
+    assertProperty(observed, "idea.project.path",
+      new File(settings.getProperty("idea.config.path"), "projects").getPath, "Test welcome projects follow the selected config")
     directoryKeys.foreach { key =>
       assertProperty(observed, key, settings.getProperty(key), "Forked JVM must use the resolved directory")
     }
@@ -894,7 +896,7 @@ class CheckoutTestDirectoriesIntegrationTest extends SbtIdeaPluginIntegrationTes
     val templateOutput = project / "template.properties"
     runProcess(Seq(java.getAbsolutePath, "@" + argfile.getAbsolutePath, "DirectoryProbe", templateOutput.getAbsolutePath), project)
     val templateObserved = readProperties(templateOutput)
-    Seq("idea.paths.selector", "idea.properties.file").foreach { key =>
+    Seq("idea.paths.selector", "idea.properties.file", "idea.project.path").foreach { key =>
       assertProperty(templateObserved, key, observed.getProperty(key), "JUnit and sbt must share properties defaults")
     }
     directoryKeys.foreach { key =>
@@ -909,7 +911,7 @@ class CheckoutTestDirectoriesIntegrationTest extends SbtIdeaPluginIntegrationTes
     val devConfig = XML.loadFile(configs / "root.xml")
     val devOptions = (devConfig \\ "option").find(node => (node \ "@name").text == "VM_PARAMETERS").get
     val devParameters = (devOptions \ "@value").text
-    Seq("idea.paths.selector", "idea.properties.file").foreach { key =>
+    Seq("idea.paths.selector", "idea.properties.file", "idea.project.path").foreach { key =>
       devParameters should include(s"""-D$key="${settings.getProperty("dev." + key)}"""")
     }
     withClue(s"Log references in ${configs / "root.xml"} must follow the selected backend system directory: ") {
@@ -922,11 +924,13 @@ class CheckoutTestDirectoriesIntegrationTest extends SbtIdeaPluginIntegrationTes
     assertProperty(client, "idea.system.path", settings.getProperty("client.system"), clientContext)
     assertProperty(client, "idea.config.path", settings.getProperty("client.config"), clientContext)
     assertProperty(client, "idea.log.path", settings.getProperty("client.system") + "/log", clientContext)
+    assertProperty(client, "idea.project.path", settings.getProperty("client.config") + "/projects", clientContext)
     Seq("dev", "index").foreach { prefix =>
       val context = s"$prefix VM options must follow the selected directory keys"
       assertProperty(settings, prefix + ".idea.system.path", settings.getProperty(prefix + ".system"), context)
       assertProperty(settings, prefix + ".idea.config.path", settings.getProperty(prefix + ".config"), context)
       assertProperty(settings, prefix + ".idea.log.path", settings.getProperty(prefix + ".system") + "/log", context)
+      assertProperty(settings, prefix + ".idea.project.path", settings.getProperty(prefix + ".config") + "/projects", context)
       settings.getProperty(prefix + ".idea.paths.selector") should fullyMatch regex "SbtIdeaPlugin-[0-9a-f]{16}"
       assertProperty(settings, prefix + ".idea.properties.file",
         new File(settings.getProperty(prefix + ".config"), "idea.properties").getPath, context)

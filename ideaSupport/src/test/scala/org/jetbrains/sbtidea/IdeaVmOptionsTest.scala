@@ -10,7 +10,7 @@ import org.scalatest.matchers.should.Matchers
 import java.io.File
 import java.nio.file.{Path, Paths}
 
-class IdeaVmOptionsTest extends AnyFunSuite with Matchers {
+class IdeaVmOptionsTest extends AnyFunSuite with Matchers with TmpDirUtils {
 
   private val extraVmOptions = Seq("-Dkey1=value", "-Dkey2=\"value\"")
 
@@ -164,6 +164,99 @@ class IdeaVmOptionsTest extends AnyFunSuite with Matchers {
     assertPropertiesDefaults(actual, config)
   }
 
+  test("development welcome projects follow the selected config without creating directories") {
+    assertWelcomeProjectOptions(forTests = false)
+  }
+
+  test("test welcome projects follow the selected test config without creating directories") {
+    assertWelcomeProjectOptions(forTests = true)
+  }
+
+  test("shared development welcome projects follow the shared config") {
+    val shared = CheckoutRuntimeDirectories(Paths.get("plugin home"), new File("/checkout")).sharedDev
+    assertWelcomeProjects(vmOptionsBuilder.withRuntimeDirectories(shared), shared.config)
+  }
+
+  test("an explicit development config determines the welcome project directory") {
+    val selected = IntellijTestRuntimeDirectories.RuntimeDirectories(
+      Paths.get("system"), Paths.get("explicit config"), Paths.get("log"))
+    assertWelcomeProjects(vmOptionsBuilder.withRuntimeDirectories(selected), selected.config)
+  }
+
+  test("legacy config overrides and prefixes determine the welcome project directory") {
+    val config = Paths.get("legacy custom config")
+    property(vmOptionsBuilder.build(vmOptions.withExtraOption(s"-Didea.config.path=$config"),
+      forTests = false, quoteValues = false), "idea.project.path") shouldBe config.resolve("projects").toString
+    assertWelcomeProjects(vmOptionsBuilder.withCustomSystemAndConfigDir("custom"), Paths.get("bar baz", "custom-config"))
+  }
+
+  test("an explicit welcome project path overrides the generated default") {
+    val options = vmOptions.withExtraOption("-Didea.project.path=/explicit projects")
+    property(vmOptionsBuilder.build(options, forTests = false, quoteValues = false),
+      "idea.project.path") shouldBe "/explicit projects"
+  }
+
+  test("legacy test config overrides and prefixes determine the welcome project directory") {
+    assertWelcomeProjects(vmOptionsBuilder, Paths.get("bar baz", "test-config"), forTests = true)
+    assertWelcomeProjects(vmOptionsBuilder.withCustomSystemAndConfigDir("custom"),
+      Paths.get("bar baz", "custom-config"), forTests = true)
+    val config = Paths.get("legacy custom test config")
+    property(vmOptionsBuilder.build(vmOptions.withExtraOption(s"-Didea.config.path=$config"),
+      forTests = true, quoteValues = false), "idea.project.path") shouldBe config.resolve("projects").toString
+  }
+
+  test("an explicit test project path overrides the generated default") {
+    val options = vmOptions.withExtraOption("-Didea.project.path=/explicit test projects")
+    property(vmOptionsBuilder.build(options, forTests = true, quoteValues = false),
+      "idea.project.path") shouldBe "/explicit test projects"
+  }
+
+  test("other IDE products do not default the IDEA welcome project path") {
+    assertNoWelcomeProjects(IntelliJPlatform.PyCharm)
+    assertNoWelcomeProjects(IntelliJPlatform.CLion)
+    assertNoWelcomeProjects(IntelliJPlatform.MPS)
+  }
+
+  test("legacy IDEA edition aliases also default the welcome project path") {
+    assertLegacyWelcomeProjects()
+  }
+
+  @scala.annotation.nowarn("cat=deprecation")
+  private def assertLegacyWelcomeProjects(): Unit = {
+    assertWelcomeProjects(vmOptionsBuilder.copy(platform = IntelliJPlatform.IdeaCommunity), Paths.get("bar baz", "config"))
+    assertWelcomeProjects(vmOptionsBuilder.copy(platform = IntelliJPlatform.IdeaUltimate), Paths.get("bar baz", "config"))
+    assertNoWelcomeProjects(IntelliJPlatform.PyCharmCommunity)
+    assertNoWelcomeProjects(IntelliJPlatform.PyCharmProfessional)
+  }
+
+  private def assertWelcomeProjectOptions(forTests: Boolean): Unit = {
+    val home = newTmpDir.resolve("plugin home with spaces")
+    val directories = CheckoutRuntimeDirectories(home, new File("/checkout"))
+    val tests = directories.tests("IU-263.8311.30")
+    val dev = directories.dev("IU-263.8311.30")
+    val selected = if (forTests) tests else dev
+    val builder = vmOptionsBuilder.copy(testRuntimeDirectories = Some(tests), devRuntimeDirectories = Some(dev))
+    val options = vmOptions.withExtraOption("-Didea.config.path=ignored raw config")
+    val actual = builder.build(options, forTests = forTests, quoteValues = false)
+    property(actual, "idea.project.path") shouldBe selected.config.resolve("projects").toString
+    builder.build(options, forTests = forTests, quoteValues = true) should contain(
+      s"-Didea.project.path=&quot;${selected.config.resolve("projects")}&quot;")
+    builder.buildQuotedNoEscapeXml(options, forTests = forTests) should contain(
+      s"""-Didea.project.path="${selected.config.resolve("projects")}"""")
+    java.nio.file.Files.exists(home) shouldBe false
+  }
+
+  private def assertWelcomeProjects(builder: IntellijVMOptionsBuilder, config: Path, forTests: Boolean = false): Unit =
+    property(builder.build(vmOptions, forTests = forTests, quoteValues = false),
+      "idea.project.path") shouldBe config.resolve("projects").toString
+
+  private def assertNoWelcomeProjects(platform: IntelliJPlatform): Unit = {
+    vmOptionsBuilder.copy(platform = platform).build(vmOptions, forTests = false, quoteValues = false)
+      .exists(_.startsWith("-Didea.project.path=")) shouldBe false
+    vmOptionsBuilder.copy(platform = platform).build(vmOptions, forTests = true, quoteValues = false)
+      .exists(_.startsWith("-Didea.project.path=")) shouldBe false
+  }
+
   private def property(options: Seq[String], key: String): String = {
     val prefix = s"-D$key="
     options.reverseIterator.find(_.startsWith(prefix)).getOrElse(fail(s"Missing $key in $options")).stripPrefix(prefix)
@@ -177,7 +270,8 @@ class IdeaVmOptionsTest extends AnyFunSuite with Matchers {
 
   private def isRuntimeOption(option: String): Boolean =
     IntellijTestRuntimeDirectories.isIntellijDirectoryOption(option) ||
-      Seq("idea.plugins.path", "idea.paths.selector", "idea.properties.file").exists(key => option.startsWith(s"-D$key="))
+      Seq("idea.plugins.path", "idea.paths.selector", "idea.properties.file", "idea.project.path")
+        .exists(key => option.startsWith(s"-D$key="))
 
   private def assertRuntimeDirectories(purpose: String): Unit = {
     val dirs = CheckoutRuntimeDirectories(Paths.get("plugin home"), new File("/checkout"))
@@ -191,6 +285,7 @@ class IdeaVmOptionsTest extends AnyFunSuite with Matchers {
     actual should contain("-Dplugin.path=foo bar")
     actual should contain(s"-Didea.plugins.path=${mockIntellijBaseDir.resolve("custom-plugins")}")
     assertPropertiesDefaults(actual, selected.config)
+    property(actual, "idea.project.path") shouldBe selected.config.resolve("projects").toString
     builder.buildQuotedNoEscapeXml(conflicting, forTests = false) should contain(
       s"""-Didea.config.path="${selected.config}"""")
     builder.buildQuotedNoEscapeXml(conflicting, forTests = false) should contain(

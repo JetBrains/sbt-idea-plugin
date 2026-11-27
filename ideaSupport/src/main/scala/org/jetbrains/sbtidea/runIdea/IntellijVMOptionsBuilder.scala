@@ -152,6 +152,9 @@ final case class IntellijVMOptionsBuilder(
     IntellijRuntimeProperties.defaults(effectiveConfig).foreach { case (key, value) =>
       extraOptions += s"-D$key=${qq(value)}"
     }
+    IntellijRuntimeProperties.welcomeProjectDefaults(platform, effectiveConfig).foreach { case (key, value) =>
+      extraOptions += s"-D$key=${qq(value)}"
+    }
 
     // Test dependencies are already on the classpath. Do not discover plugins imported into Dev IDEA.
     val customPluginsPath = if (forTests)

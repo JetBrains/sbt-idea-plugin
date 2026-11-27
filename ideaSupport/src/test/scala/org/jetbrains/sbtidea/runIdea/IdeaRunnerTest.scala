@@ -34,6 +34,7 @@ class IdeaRunnerTest extends AnyFunSuite with Matchers with TmpDirUtils {
       launch.jvmOptions.filter(IntellijTestRuntimeDirectories.isIntellijDirectoryOption) shouldBe directories.jvmOptions
       launch.jvmOptions should contain("-Dretained=value with spaces")
       launch.jvmOptions should contain(s"-Didea.properties.file=${directories.config.resolve("idea.properties")}")
+      launch.jvmOptions should contain(s"-Didea.project.path=${directories.config.resolve("projects")}")
       launch.jvmOptions.exists(_.matches("-Didea.paths.selector=SbtIdeaPlugin-[0-9a-f]{16}")) shouldBe true
       launch.jvmOptions should not contain "-Didea.paths.selector=IntelliJIdea2024.3"
       launch.jvmOptions should not contain ""

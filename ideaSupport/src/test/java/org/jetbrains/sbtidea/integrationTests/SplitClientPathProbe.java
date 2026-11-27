@@ -8,7 +8,7 @@ import java.util.Properties;
 /** Executes the SDK's property loader in a fresh JVM, without booting a graphical client. */
 public final class SplitClientPathProbe {
     public static void main(String[] args) throws Exception {
-        String[] keys = {"idea.system.path", "idea.config.path", "idea.log.path", "plugin.path"};
+        String[] keys = {"idea.system.path", "idea.config.path", "idea.log.path", "idea.project.path", "plugin.path"};
         for (String key : keys) {
             if (System.getProperty(key) != null) {
                 throw new AssertionError("Expected the generated properties file to supply " + key);

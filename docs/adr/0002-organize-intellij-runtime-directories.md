@@ -63,6 +63,9 @@ This record and the implementation were revised together before release. The ear
 the other alternatives remain below. The separate runtime-retention decision is recorded in
 [ADR 0003](0003-expire-unused-managed-runtimes.md).
 
+The config-scoped default for IDEA welcome-project storage supplements this layout in
+[ADR 0005](0005-scope-idea-welcome-projects-to-runtime-config.md).
+
 ### Subjective preference and revisiting the choice
 
 We do not have hard evidence that this ordering is the best alternative. The final choice is partly

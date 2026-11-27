@@ -16,6 +16,19 @@ private[sbtidea] object IntellijRuntimeProperties {
     Vector(Selector -> s"SbtIdeaPlugin-$hash", PropertiesFile -> config.resolve("idea.properties").toString)
   }
 
+  /**
+   * IDEA's on-disk `IdeaHome` project hosts its non-modal welcome screen. It is separate from the
+   * default project used as a settings template for newly created projects. Its directory otherwise
+   * falls back to `~/IdeaProjects`, independently of the selected runtime config.
+   */
+  def welcomeProjectDefaults(platform: IntelliJPlatform, config: Path): Vector[(String, String)] = platform.name match {
+    // Product names include the deprecated edition aliases without relying on deprecated symbols.
+    case "ideaIU" | "ideaIC" =>
+      Vector("idea.project.path" -> config.resolve("projects").toString)
+    case _ =>
+      Vector.empty
+  }
+
   def isOption(option: String, key: String): Boolean =
     option == s"-D$key" || option.startsWith(s"-D$key=")
 

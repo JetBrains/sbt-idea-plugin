@@ -20,13 +20,15 @@ class SplitClientRuntimeIntegrationTest extends SbtIdeaPluginIntegrationTestBase
     val info = ProductInfoParser.parse(sdk / "product-info.json")
     val isolated = CheckoutRuntimeDirectories(home.toPath, project).devClient(s"${info.productCode}-${info.buildNumber}")
     val explicitSystem = home / "explicit client system"
+    val explicitConfig = home / "explicit client config"
     val cases = Seq(
-      ("isolated", false, None, isolated.system.toFile, isolated.config.toFile),
-      ("shared", true, None, home / "runtime" / "system-client-shared", home / "runtime" / "config-client-shared"),
-      ("shared with explicit system", true, Some(explicitSystem), explicitSystem, home / "runtime" / "config-client-shared"),
+      ("isolated", false, None, None, isolated.system.toFile, isolated.config.toFile),
+      ("shared", true, None, None, home / "runtime" / "system-client-shared", home / "runtime" / "config-client-shared"),
+      ("shared with explicit system", true, Some(explicitSystem), None, explicitSystem, home / "runtime" / "config-client-shared"),
+      ("explicit config", false, None, Some(explicitConfig), isolated.system.toFile, explicitConfig),
     )
 
-    cases.foreach { case (label, shared, overrideSystem, expectedSystem, expectedConfig) =>
+    cases.foreach { case (label, shared, overrideSystem, overrideConfig, expectedSystem, expectedConfig) =>
       withClue(s"$label: ") {
         IO.write(project / "extra.sbt", s"""
           |import org.jetbrains.sbtidea.Keys._
@@ -40,6 +42,7 @@ class SplitClientRuntimeIntegrationTest extends SbtIdeaPluginIntegrationTestBase
           |ideaConfigOptions := IdeaConfigBuildingOptions(generateDefaultRunConfig = false,
           |  generateJUnitTemplate = false, generateRunConfigForSplitMode = true)
           |${overrideSystem.map(path => s"ThisBuild / intellijDevClientSystemDir := file(${quote(path)})").getOrElse("")}
+          |${overrideConfig.map(path => s"ThisBuild / intellijDevClientConfigDir := file(${quote(path)})").getOrElse("")}
           |""".stripMargin)
         runSbtProcess(Seq("createIDEARunConfiguration"), project)
 
@@ -62,11 +65,11 @@ class SplitClientRuntimeIntegrationTest extends SbtIdeaPluginIntegrationTestBase
           "-cp", classpath, classOf[SplitClientPathProbe].getName, output.getAbsolutePath), project)
         val observed = readProperties(output)
         val generated = readProperties(clientProperties)
-        Seq("idea.system.path", "idea.config.path", "idea.log.path", "plugin.path").foreach { key =>
+        Seq("idea.system.path", "idea.config.path", "idea.log.path", "idea.project.path", "plugin.path").foreach { key =>
           observed.getProperty(key) shouldBe generated.getProperty(key)
         }
         Seq("idea.system.path" -> expectedSystem, "idea.config.path" -> expectedConfig,
-          "idea.log.path" -> (expectedSystem / "log"), "resolved.system" -> expectedSystem,
+          "idea.log.path" -> (expectedSystem / "log"), "idea.project.path" -> (expectedConfig / "projects"), "resolved.system" -> expectedSystem,
           "resolved.config" -> expectedConfig, "resolved.log" -> (expectedSystem / "log")).foreach { case (key, path) =>
           new File(observed.getProperty(key)).getCanonicalFile shouldBe path.getCanonicalFile
         }

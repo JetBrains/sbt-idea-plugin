@@ -3,6 +3,7 @@ package org.jetbrains.sbtidea.tasks
 import org.jetbrains.sbtidea.IdeaConfigBuildingOptions.AdditionalRunConfigData
 import org.jetbrains.sbtidea.IntellijTestRuntimeDirectories.RuntimeDirectories
 import org.jetbrains.sbtidea.Keys.IdeaConfigBuildingOptions
+import org.jetbrains.sbtidea.IntellijRuntimeProperties
 import org.jetbrains.sbtidea.PluginLogger as log
 import org.jetbrains.sbtidea.packaging.hasProdTestSeparationEnabled
 import org.jetbrains.sbtidea.productInfo.ProductInfoExtraDataProvider
@@ -106,13 +107,18 @@ class IdeaConfigBuilder(
     val clientSystemPath = clientRuntimeDirectories.map(_.system.toFile).getOrElse(dataDir / "system_client")
     val clientConfigPath = clientRuntimeDirectories.map(_.config.toFile).getOrElse(dataDir / "config_client")
     val clientLogPath    = clientSystemPath / "log"
-    writeToFile(ideClientPropertiesFile, buildClientProperties(
+    val baseClientProperties = Seq(
       "idea.system.path" -> clientSystemPath.toString,
       "idea.config.path" -> clientConfigPath.toString,
       "idea.log.path"    -> clientLogPath.toString,
       // the client needs the plugin as well, otherwise none of its modules can be loaded on the frontend
       "plugin.path"      -> intellijVMOptionsBuilder.pluginPath.toString,
-    ))
+    )
+    val welcomeProjectProperties =
+      IntellijRuntimeProperties.welcomeProjectDefaults(intellijVMOptionsBuilder.platform, clientConfigPath.toPath)
+    val clientProperties = baseClientProperties ++ welcomeProjectProperties
+    val clientPropertiesContent = buildClientProperties(clientProperties *)
+    writeToFile(ideClientPropertiesFile, clientPropertiesContent)
 
     // A VM option can't be passed to the client in the properties file.
     // The IDE starts the client with a debug agent when the registry value is set,
