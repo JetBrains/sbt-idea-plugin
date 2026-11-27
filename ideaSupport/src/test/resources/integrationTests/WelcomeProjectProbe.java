@@ -22,6 +22,8 @@ public final class WelcomeProjectProbe extends WelcomeScreenProjectProvider {
         Path project = new WelcomeProjectProbe().getWelcomeScreenProjectPathForInternalUsage();
         Properties observed = new Properties();
         observed.setProperty("project", project.toString());
+        observed.setProperty("resolved.config", PathManager.getConfigPath());
+        observed.setProperty("idea.properties.file", System.getProperty("idea.properties.file", "<absent>"));
         observed.setProperty("created", Boolean.toString(Files.isDirectory(project)));
         observed.setProperty("home.projects.created", Boolean.toString(
                 Files.exists(Path.of(System.getProperty("user.home"), "IdeaProjects"))));

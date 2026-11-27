@@ -164,6 +164,22 @@ class IdeaVmOptionsTest extends AnyFunSuite with Matchers with TmpDirUtils {
     assertPropertiesDefaults(actual, config)
   }
 
+  test("quoted legacy development config overrides work in sbt and XML options") {
+    assertQuotedLegacyConfig(forTests = false)
+  }
+
+  test("quoted legacy test config overrides work in sbt and JUnit options") {
+    assertQuotedLegacyConfig(forTests = true)
+  }
+
+  test("sbt options preserve quoted SDK and custom values without XML escaping") {
+    val options = vmOptions.withExtraOption("-Dcustom.value=\"quotes & ampersands\"")
+    val actual = vmOptionsBuilder.build(options, forTests = false, quoteValues = false)
+    actual should contain("-Dkey2=\"value\"")
+    actual should contain("-Dcustom.value=\"quotes & ampersands\"")
+    actual.exists(_.contains("&quot;")) shouldBe false
+  }
+
   test("development welcome projects follow the selected config without creating directories") {
     assertWelcomeProjectOptions(forTests = false)
   }
@@ -244,6 +260,25 @@ class IdeaVmOptionsTest extends AnyFunSuite with Matchers with TmpDirUtils {
     builder.buildQuotedNoEscapeXml(options, forTests = forTests) should contain(
       s"""-Didea.project.path="${selected.config.resolve("projects")}"""")
     java.nio.file.Files.exists(home) shouldBe false
+  }
+
+  private def assertQuotedLegacyConfig(forTests: Boolean): Unit = {
+    val config = Paths.get("quoted config with spaces & ampersands")
+    val configOption = "-Didea.config.path=\"" + config + "\""
+    val options = vmOptions.withExtraOption(configOption)
+    val sbtOptions = vmOptionsBuilder.build(options, forTests = forTests, quoteValues = false)
+    assertPropertiesDefaults(sbtOptions, config)
+    property(sbtOptions, "idea.project.path") shouldBe config.resolve("projects").toString
+    sbtOptions should contain(configOption)
+
+    val xmlOptions = vmOptionsBuilder.build(options, forTests = forTests, quoteValues = true)
+    val xml = scala.xml.XML.loadString("<option value=\"" + xmlOptions.mkString(" ") + "\" />")
+    (xml \ "@value").text should include(configOption)
+    (xml \ "@value").text should include("-Didea.project.path=\"" + config.resolve("projects") + "\"")
+
+    val junitOptions = vmOptionsBuilder.buildQuotedNoEscapeXml(options, forTests = forTests)
+    junitOptions should contain("-Didea.project.path=\"" + config.resolve("projects") + "\"")
+    junitOptions should contain(configOption)
   }
 
   private def assertWelcomeProjects(builder: IntellijVMOptionsBuilder, config: Path, forTests: Boolean = false): Unit =

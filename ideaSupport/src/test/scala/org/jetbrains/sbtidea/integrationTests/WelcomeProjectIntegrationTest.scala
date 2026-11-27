@@ -1,18 +1,21 @@
 package org.jetbrains.sbtidea.integrationTests
 
-import org.jetbrains.sbtidea.{CheckoutRuntimeDirectories, IntelliJPlatform, JbrPlatform}
+import org.jetbrains.sbtidea.{CheckoutRuntimeDirectories, IdeaConfigBuildingOptions, IntelliJPlatform, JbrPlatform}
 import org.jetbrains.sbtidea.productInfo.{OS, ProductInfoExtraDataProviderImpl, ProductInfoParser}
 import org.jetbrains.sbtidea.runIdea.{CustomIntellijVMOptions, IntellijAwareRunner, IntellijVMOptionsBuilder}
-import org.jetbrains.sbtidea.testUtils.SbtProjectFilesUtils.runProcess
+import org.jetbrains.sbtidea.tasks.IdeaConfigBuilder
+import org.jetbrains.sbtidea.testUtils.SbtProjectFilesUtils.{runProcess, runSbtProcess}
 import org.scalatest.matchers.should.Matchers
-import sbt.{File, fileToRichFile}
+import sbt.{File, IO, fileToRichFile}
 
 import java.nio.file.Files
 import java.util.Properties
+import scala.xml.XML
 
 class WelcomeProjectIntegrationTest extends SbtIdeaPluginIntegrationTestBase with Matchers {
   override protected val commonIntellijBuild: String = "263.8311.30"
-  private lazy val sdk = runUpdateIntellijCommand("welcome-project")
+  private lazy val prepared = runUpdateIntellijCommandInTemporaryProject("welcome-project")
+  private lazy val sdk = prepared.intellijSdkRoot
   private lazy val productInfo = ProductInfoParser.parse(sdk / "product-info.json")
   private lazy val provider = new ProductInfoExtraDataProviderImpl(sdk, productInfo, productInfo.launchFor(JbrPlatform.auto))
   private lazy val jbr = IntellijAwareRunner.getBundledJRE(sdk.toPath).getOrElse(fail(s"Missing SDK JBR in $sdk")).root
@@ -21,11 +24,14 @@ class WelcomeProjectIntegrationTest extends SbtIdeaPluginIntegrationTestBase wit
 
   private lazy val probeClasses: File = {
     val root = newTmpDir.toFile
-    val source = root / "WelcomeProjectProbe.java"
-    val input = getClass.getResourceAsStream("/integrationTests/WelcomeProjectProbe.java")
-    try Files.copy(input, source.toPath) finally input.close()
+    val sources = Seq("WelcomeProjectProbe.java", "WelcomeProjectLaunchProbe.java").map { name =>
+      val source = root / name
+      val input = getClass.getResourceAsStream(s"/integrationTests/$name")
+      try Files.copy(input, source.toPath) finally input.close()
+      source
+    }
     runProcess(Seq(executable("javac"), "-cp", (sdk / "lib" / "*").getPath,
-      "-d", root.getPath, source.getPath), root)
+      "-d", root.getPath) ++ sources.map(_.getPath), root)
     root
   }
 
@@ -63,6 +69,83 @@ class WelcomeProjectIntegrationTest extends SbtIdeaPluginIntegrationTestBase wit
 
   test("an explicit test project path overrides the default used by the real SDK") {
     assertWelcomeProject(mode = "project-override", forTests = true)
+  }
+
+  test("a quoted legacy config works in direct sbt development options") {
+    assertQuotedLegacyConfig(forTests = false, generatedConfiguration = false)
+  }
+
+  test("a quoted legacy config works in direct sbt test options") {
+    assertQuotedLegacyConfig(forTests = true, generatedConfiguration = false)
+  }
+
+  test("a quoted legacy config works after IDEA parses the generated Application XML") {
+    assertQuotedLegacyConfig(forTests = false, generatedConfiguration = true)
+  }
+
+  test("a quoted legacy config works through the generated JUnit XML and Java argument file") {
+    assertQuotedLegacyConfig(forTests = true, generatedConfiguration = true)
+  }
+
+  private def assertQuotedLegacyConfig(forTests: Boolean, generatedConfiguration: Boolean): Unit = {
+    val root = newTmpDir.toFile
+    val home = root / "temporary user home"
+    val pluginHome = home / ".ScalaPluginIU"
+    val config = pluginHome / "explicit config with spaces & ampersands"
+    val builder = new IntellijVMOptionsBuilder(IntelliJPlatform.Idea, provider, (root / "plugin").toPath,
+      pluginHome.toPath, sdk.toPath)
+    val custom = Seq("-Djava.awt.headless=true", "-Didea.config.path=\"" + config + "\"") ++
+      (if (forTests) Seq("-Didea.is.unit.test=true") else Nil)
+    val vmOptions = CustomIntellijVMOptions(debugInfo = None, extraOptions = custom)
+    val classpathEntries = Seq(probeClasses, sdk / "lib" / "*").map(_.getAbsolutePath)
+    val classpath = classpathEntries.mkString(java.io.File.pathSeparator)
+    val output = root / "observed.properties"
+    val runtimeOptions = Seq(s"-Didea.home.path=$sdk", s"-Duser.home=$home")
+    val environment = Map(
+      "APPDATA" -> (home / "AppData" / "Roaming").getPath,
+      "LOCALAPPDATA" -> (home / "AppData" / "Local").getPath,
+      "XDG_CONFIG_HOME" -> (home / ".config").getPath)
+    if (generatedConfiguration) {
+      val dotIdea = root / ".idea"
+      new IdeaConfigBuilder("quoted-config-probe", pluginHome, sdk, dotIdea, Nil, Nil, classpathEntries,
+        vmOptions, vmOptions, builder, provider, IdeaConfigBuildingOptions(
+          generateDefaultRunConfig = !forTests, generateJUnitTemplate = forTests)).build()
+      val name = if (forTests) "_template__of_JUnit.xml" else "quoted-config-probe.xml"
+      val xml = XML.loadFile(dotIdea / "runConfigurations" / name)
+      val parameters = (xml \\ "option").find(node => (node \ "@name").text == "VM_PARAMETERS").get
+      val optionsFile = root / "vm-options.txt"
+      IO.write(optionsFile, (parameters \ "@value").text)
+      assert(!pluginHome.exists(), "Generating configurations must not create runtime or project directories")
+      val command = Seq(executable("java")) ++ runtimeOptions ++ Seq("-cp", classpath, "WelcomeProjectLaunchProbe",
+        executable("java"), optionsFile.getPath, sdk.getPath, home.getPath, classpath, output.getPath)
+      runProcess(command, root, envVars = environment)
+    } else {
+      val options = builder.build(vmOptions, forTests = forTests, quoteValues = false)
+      assert(!pluginHome.exists(), "Generating options must not create runtime or project directories")
+      val forkProperties = new Properties
+      Seq("javaHome" -> jbr.toString, "workingDirectory" -> root.getPath,
+        "classpath" -> classpath, "output" -> output.getPath).foreach { case (key, value) =>
+        forkProperties.setProperty(key, value)
+      }
+      val jvmOptions = options ++ runtimeOptions
+      forkProperties.setProperty("option.count", jvmOptions.size.toString)
+      jvmOptions.zipWithIndex.foreach { case (option, index) => forkProperties.setProperty(s"option.$index", option) }
+      environment.foreach { case (key, value) => forkProperties.setProperty(s"env.$key", value) }
+      val forkFile = root / "fork.properties"
+      val stream = Files.newOutputStream(forkFile.toPath)
+      try forkProperties.store(stream, "Raw JVM arguments for the consumer sbt fork") finally stream.close()
+      // Use a fresh consumer sbt, rather than the older sbt library on this test's own classpath.
+      runSbtProcess(Seq("probeQuotedVmOptions"), prepared.projectDir,
+        vmOptions = Seq(s"-DwelcomeProjectForkProperties=$forkFile"))
+    }
+    val observed = new Properties
+    val input = Files.newInputStream(output.toPath)
+    try observed.load(input) finally input.close()
+    new File(observed.getProperty("resolved.config")).getCanonicalFile shouldBe config.getCanonicalFile
+    new File(observed.getProperty("project")).getCanonicalFile shouldBe (config / "projects" / "IdeaHome").getCanonicalFile
+    observed.getProperty("idea.properties.file") shouldBe (config / "idea.properties").getPath
+    observed.getProperty("created") shouldBe "true"
+    observed.getProperty("home.projects.created") shouldBe "false"
   }
 
   private def assertWelcomeProject(mode: String, forTests: Boolean = false): Unit = {

@@ -1,7 +1,7 @@
 package org.jetbrains.sbtidea
 
 import java.nio.charset.StandardCharsets.UTF_8
-import java.nio.file.Path
+import java.nio.file.{Path, Paths}
 import java.security.MessageDigest
 
 /** Defaults follow the selected config directory, including shared development configs. No paths are created. */
@@ -35,4 +35,27 @@ private[sbtidea] object IntellijRuntimeProperties {
   /** Raw JVM options use last-value-wins semantics, including a bare -Dkey (an empty value). */
   def value(options: Seq[String], key: String): Option[String] =
     options.reverseIterator.find(isOption(_, key)).map(_.stripPrefix(s"-D$key").stripPrefix("="))
+
+  /**
+   * Reads an explicit directory property, stripping one surrounding pair of double quotes as IntelliJ does.
+   * For example, `-Didea.config.path="/tmp/IDE config"` yields `Some(Paths.get("/tmp/IDE config"))`
+   * for the key `idea.config.path`.
+   *
+   * @param options raw JVM options in launch order; the last matching definition wins
+   * @param key system-property name without the `-D` prefix or `=` separator
+   * @return the effective property value as a path, or `None` when the property is absent
+   */
+  def pathValue(options: Seq[String], key: String): Option[Path] =
+    value(options, key).map(pathFromPropertyValue)
+
+  private def pathFromPropertyValue(value: String): Path =
+    Paths.get(stripSurroundingDoubleQuotes(value))
+
+  private def stripSurroundingDoubleQuotes(value: String): String = {
+    val hasSurroundingDoubleQuotes = value.length > 1 && value.head == '"' && value.last == '"'
+    if (hasSurroundingDoubleQuotes)
+      value.substring(1, value.length - 1)
+    else
+      value
+  }
 }

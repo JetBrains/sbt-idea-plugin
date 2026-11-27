@@ -79,6 +79,13 @@ class IntellijTestRuntimeDirectoriesTest extends AnyFunSuite with Matchers {
     relocated.runJVMOptions.count(_.startsWith("-Didea.project.path=")) shouldBe 1
   }
 
+  test("relocates defaults inherited from a quoted config override") {
+    val original = forkOptions(Seq("-Didea.config.path=\"quoted config with spaces\""))
+    val isolated = directories.applyTo(original, "quoted")
+    property(isolated, "idea.properties.file") shouldBe ideaHome.resolve("test-config-quoted/idea.properties").toString
+    property(isolated, "idea.project.path") shouldBe ideaHome.resolve("test-config-quoted/projects").toString
+  }
+
   private def forkOptions(extraOptions: Seq[String] = Nil): ForkOptions = {
     val provider = new ProductInfoExtraDataProvider {
       override def vmOptionsAll: Seq[String] = Seq("-Didea.paths.selector=IntelliJIdea2024.3")

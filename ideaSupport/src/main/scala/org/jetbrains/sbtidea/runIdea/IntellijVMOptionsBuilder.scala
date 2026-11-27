@@ -5,7 +5,7 @@ import org.jetbrains.sbtidea.download.api.IdeInstallationContext
 import org.jetbrains.sbtidea.productInfo.ProductInfoExtraDataProvider
 import org.jetbrains.sbtidea.runIdea.CustomIntellijVMOptions.DebugInfo
 
-import java.nio.file.{Path, Paths}
+import java.nio.file.Path
 import scala.collection.mutable
 
 /**
@@ -78,7 +78,7 @@ final case class IntellijVMOptionsBuilder(
         val Array(key, value) = option.split("=", 2)
         val quotedValue =
           if (!quoteValues) value
-          else if (escapeXml) value.xmlQuote
+          else if (escapeXml) scala.xml.Utility.escape(value).xmlQuote
           else "\"" + value + "\""
         s"$key=$quotedValue"
       }
@@ -92,16 +92,16 @@ final case class IntellijVMOptionsBuilder(
     escapeXml: Boolean,
     forTests: Boolean
   ): Seq[String] = {
-    def escapeQuotes(line: String): String =
-      if (escapeXml) line.replace("\"", "&quot;")
+    def escapeForXml(line: String): String =
+      if (quoteValues && escapeXml) scala.xml.Utility.escape(line)
       else line
 
-    // Escaping quotes. Example: `-Djdk.http.auth.tunneling.disabledSchemes=""`
+    // XML attributes need escaping; direct JVM arguments and Java argument files retain their values.
     val defaultOptionsFromProductInfoOriginal =
       productInfoExtraDataProvider.vmOptionsAll.filterNot { option =>
         IntellijRuntimeProperties.isOption(option, IntellijRuntimeProperties.Selector) ||
           IntellijRuntimeProperties.isOption(option, IntellijRuntimeProperties.PropertiesFile)
-      }.map(escapeQuotes)
+      }.map(escapeForXml)
 
     val defaultOptionsFromProductInfoFiltered = if (forTests)
       defaultOptionsFromProductInfoOriginal.filterNot { optionLine =>
@@ -118,7 +118,7 @@ final case class IntellijVMOptionsBuilder(
       if (!quoteValues)
         str
       else if (escapeXml)
-        str.xmlQuote
+        scala.xml.Utility.escape(str).xmlQuote
       else
         s""""$str""""
 
@@ -147,7 +147,7 @@ final case class IntellijVMOptionsBuilder(
     // Managed directory keys win over VM options. Legacy builders can still select config through extraOptions.
     val selectedDirectories = if (forTests) testRuntimeDirectories else devRuntimeDirectories
     val effectiveConfig = selectedDirectories.map(_.config).getOrElse {
-      IntellijRuntimeProperties.value(options.extraOptions, "idea.config.path").map(value => Paths.get(value)).getOrElse(configPath)
+      IntellijRuntimeProperties.pathValue(options.extraOptions, "idea.config.path").getOrElse(configPath)
     }
     IntellijRuntimeProperties.defaults(effectiveConfig).foreach { case (key, value) =>
       extraOptions += s"-D$key=${qq(value)}"
@@ -200,7 +200,7 @@ final case class IntellijVMOptionsBuilder(
 
     options.xmx.foreach(v => extraOptions += s"-Xmx${v}m")
     options.xms.foreach(v => extraOptions += s"-Xms${v}m")
-    extraOptions ++= options.extraOptions
+    extraOptions ++= options.extraOptions.map(escapeForXml)
 
     // NOTE: first go the default options, then extra options
     // Some extra options can potentially override the default (it depends on the concrete option, e.g. it can work for -Xmx)
