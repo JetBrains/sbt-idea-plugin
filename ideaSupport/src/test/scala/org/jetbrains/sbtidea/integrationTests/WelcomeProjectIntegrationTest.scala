@@ -22,9 +22,12 @@ class WelcomeProjectIntegrationTest extends SbtIdeaPluginIntegrationTestBase wit
   private lazy val jbr = IntellijAwareRunner.getBundledJRE(sdk.toPath).getOrElse(fail(s"Missing SDK JBR in $sdk")).root
   private def executable(name: String): String = jbr.resolve("bin").resolve(
     if (OS.current == OS.Windows) s"$name.exe" else name).toString
+  private lazy val supportsUtf8ArgumentFiles =
+    JvmArgumentTestData.supportsUtf8ArgumentFiles(executable("java"), prepared.projectDir)
+  private lazy val unicodeSuffix = if (supportsUtf8ArgumentFiles) " Ω" else ""
 
   private lazy val probeClasses: File = {
-    val root = newTmpDir.toFile / "classes & 'quotes' Ω"
+    val root = newTmpDir.toFile / s"classes & 'quotes'$unicodeSuffix"
     IO.createDirectory(root)
     val sources = Seq("WelcomeProjectProbe.java", "WelcomeProjectLaunchProbe.java").map { name =>
       val source = root / name
@@ -118,12 +121,13 @@ class WelcomeProjectIntegrationTest extends SbtIdeaPluginIntegrationTestBase wit
   private def assertQuotedLegacyConfig(forTests: Boolean, generatedConfiguration: Boolean,
                                        configurationKind: String = "application"): Unit = {
     val root = newTmpDir.toFile
-    val home = root / "temporary user home & 'quotes' Ω"
+    val home = root / s"temporary user home & 'quotes'$unicodeSuffix"
     val pluginHome = home / ".ScalaPluginIU"
     val config = pluginHome / "explicit config with spaces & ampersands"
     val builder = new IntellijVMOptionsBuilder(IntelliJPlatform.Idea, provider, (root / "plugin").toPath,
       pluginHome.toPath, sdk.toPath)
-    val literalArguments = JvmArgumentTestData.arguments ++
+    val literalArguments = JvmArgumentTestData.arguments.filter(argument =>
+      supportsUtf8ArgumentFiles || argument.forall(_ <= '\u007f')) ++
       (if (generatedConfiguration) Seq(JvmArgumentTestData.controlArgument) else Nil)
     val additionalArguments = if (configurationKind == "additional") Seq("-Dprobe.repeat=additional") else Nil
     val expectedArguments = literalArguments ++ additionalArguments
@@ -139,7 +143,7 @@ class WelcomeProjectIntegrationTest extends SbtIdeaPluginIntegrationTestBase wit
       "LOCALAPPDATA" -> (home / "AppData" / "Local").getPath,
       "XDG_CONFIG_HOME" -> (home / ".config").getPath)
     if (generatedConfiguration) {
-      val dotIdea = root / "IDEA & 'quotes' Ω"
+      val dotIdea = root / s"IDEA & 'quotes'$unicodeSuffix"
       val probeProvider = new ProductInfoExtraDataProvider {
         override def vmOptionsAll: Seq[String] = provider.vmOptionsAll
         override def bootClasspathJars: Seq[File] = classpathEntries.map(new File(_))

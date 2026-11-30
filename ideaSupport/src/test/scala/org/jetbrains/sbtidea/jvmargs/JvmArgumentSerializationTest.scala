@@ -1,6 +1,6 @@
 package org.jetbrains.sbtidea.jvmargs
 
-import org.jetbrains.sbtidea.{JvmArgumentProbe, TmpDirUtils}
+import org.jetbrains.sbtidea.{JvmArgumentProbe, JvmArgumentTestData, TmpDirUtils}
 import org.scalatest.funsuite.AnyFunSuite
 import org.scalatest.matchers.should.Matchers
 
@@ -46,8 +46,11 @@ class JvmArgumentSerializationTest extends AnyFunSuite with Matchers with TmpDir
   test("the Java launcher preserves argument-file values, ordering, empty operands and control whitespace") {
     val root = Files.createDirectories(newTmpDir.resolve("arguments & spaces"))
     val output = root.resolve("observed.properties")
+    val javaExecutable = Paths.get(System.getProperty("java.home"), "bin", if (java.io.File.separatorChar == '\\') "java.exe" else "java")
+    val supportsUnicode = JvmArgumentTestData.supportsUtf8ArgumentFiles(javaExecutable.toString, root.toFile)
     val values = Vector("hello world", "\"literal quotes\"", "'single quotes'", "C:\\with spaces\\",
-      "", "a=b=c", "Unicode \u03a9 \uD83D\uDE42 & < >", "\tline\nnext\rreturn\f", "&quot; stays literal")
+      "", "a=b=c", "\tline\nnext\rreturn\f", "&quot; stays literal") ++
+      (if (supportsUnicode) Seq("Unicode \u03a9 \uD83D\uDE42 & < >") else Nil)
     val properties = values.zipWithIndex.map { case (value, index) => s"-Dprobe.value.$index=$value" } ++
       Seq("-Dprobe.key with spaces=value", "-Dprobe.repeat=old", "-Dprobe.repeat=new")
     val applicationArguments = Seq("", "space and \"quotes\"", "trailing\\", "\ttab\nline")
@@ -57,7 +60,6 @@ class JvmArgumentSerializationTest extends AnyFunSuite with Matchers with TmpDir
     val argfile = root.resolve("arguments.txt")
     Files.write(argfile,
       JvmArgumentSerialization.javaArgumentFileArguments(ParsedJvmArgument.literals(arguments)).getBytes(UTF_8))
-    val javaExecutable = Paths.get(System.getProperty("java.home"), "bin", if (java.io.File.separatorChar == '\\') "java.exe" else "java")
     val process = new ProcessBuilder(javaExecutable.toString, "@" + argfile).inheritIO().start()
     process.waitFor() shouldBe 0
 
