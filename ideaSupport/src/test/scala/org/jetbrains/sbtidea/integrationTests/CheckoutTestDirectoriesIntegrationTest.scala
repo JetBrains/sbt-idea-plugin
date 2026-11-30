@@ -878,11 +878,11 @@ class CheckoutTestDirectoriesIntegrationTest extends SbtIdeaPluginIntegrationTes
     val lines = IO.readLines(argfile)
     directoryKeys.foreach { key =>
       withClue(s"JUnit argument file $argfile must contain exactly one authoritative '$key' option: ") {
-        lines.filter(_.startsWith(s"-D$key=")) shouldBe Seq("-D" + key + "=\"" + settings.getProperty(key).replace("\\", "\\\\") + "\"")
+        lines.filter(_.startsWith("\"-D" + key + "=")) shouldBe Seq("\"-D" + key + "=" + settings.getProperty(key).replace("\\", "\\\\") + "\"")
       }
     }
     withClue(s"JUnit argument file $argfile must retain test VM options: ") {
-      lines should contain("-Dscope.marker=test")
+      lines should contain("\"-Dscope.marker=test\"")
     }
     val junitTemplate = configs / "_template__of_JUnit.xml"
     val xml = XML.loadFile(junitTemplate)
@@ -912,7 +912,7 @@ class CheckoutTestDirectoriesIntegrationTest extends SbtIdeaPluginIntegrationTes
     val devOptions = (devConfig \\ "option").find(node => (node \ "@name").text == "VM_PARAMETERS").get
     val devParameters = (devOptions \ "@value").text
     Seq("idea.paths.selector", "idea.properties.file", "idea.project.path").foreach { key =>
-      devParameters should include(s"""-D$key="${settings.getProperty("dev." + key)}"""")
+      devParameters should include("-D" + key + "=" + settings.getProperty("dev." + key))
     }
     withClue(s"Log references in ${configs / "root.xml"} must follow the selected backend system directory: ") {
       (devConfig \\ "log_file").map(node => (node \ "@path").text) should contain allOf (

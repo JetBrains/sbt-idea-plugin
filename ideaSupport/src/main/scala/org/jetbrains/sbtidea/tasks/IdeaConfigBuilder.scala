@@ -1,10 +1,11 @@
 package org.jetbrains.sbtidea.tasks
 
 import org.jetbrains.sbtidea.IdeaConfigBuildingOptions.AdditionalRunConfigData
+import org.jetbrains.sbtidea.IntellijRuntimeProperties
 import org.jetbrains.sbtidea.IntellijTestRuntimeDirectories.RuntimeDirectories
 import org.jetbrains.sbtidea.Keys.IdeaConfigBuildingOptions
-import org.jetbrains.sbtidea.IntellijRuntimeProperties
 import org.jetbrains.sbtidea.PluginLogger as log
+import org.jetbrains.sbtidea.jvmargs.{JvmArgumentSerialization, ParsedJvmArgument}
 import org.jetbrains.sbtidea.packaging.hasProdTestSeparationEnabled
 import org.jetbrains.sbtidea.productInfo.ProductInfoExtraDataProvider
 import org.jetbrains.sbtidea.runIdea.{CustomIntellijVMOptions, IntellijAwareRunner, IntellijVMOptionsBuilder}
@@ -43,6 +44,8 @@ class IdeaConfigBuilder(
   testIntellijVMOptionsBuilder: Option[IntellijVMOptionsBuilder] = None,
   clientRuntimeDirectories: Option[RuntimeDirectories] = None,
 ) {
+  private def xml(value: String): String = JvmArgumentSerialization.xmlAttribute(value)
+
   private val runConfigDir = dotIdeaFolder / "runConfigurations"
 
   private val artifactName = projectName
@@ -155,7 +158,7 @@ class IdeaConfigBuilder(
     bundledJre match {
       case None       => ""
       case Some(jbr)  =>
-        s"""    <option name="ALTERNATIVE_JRE_PATH" value="${jbr.root}" />
+        s"""    <option name="ALTERNATIVE_JRE_PATH" value="${xml(jbr.root.toString)}" />
            |    <option name="ALTERNATIVE_JRE_PATH_ENABLED" value="true" />
            |    <shortenClasspath name="ARGS_FILE" />""".stripMargin
     }
@@ -163,7 +166,7 @@ class IdeaConfigBuilder(
 
   private def createEnvironmentVariablesSection(env: Map[String, String]): String = {
     val elems = env
-      .map { case (k, v) => s"""<env name="$k" value="$v" />"""}
+      .map { case (k, v) => s"""<env name="${xml(k)}" value="${xml(v)}" />"""}
       .mkString("\n")
     if (elems.nonEmpty)
       s"""<envs>
@@ -185,27 +188,27 @@ class IdeaConfigBuilder(
 
     // We only run the "Build Artifacts" before lunch.
     // It transitively triggers the "Build" under the hood, ensuring incremental compilation of any changes.
-    val buildArtifactsStepText = s"""<option name="BuildArtifacts" enabled="true"><artifact name="$artifactName" /></option>"""
+    val buildArtifactsStepText = s"""<option name="BuildArtifacts" enabled="true"><artifact name="${xml(artifactName)}" /></option>"""
 
     val logDirectory = intellijVMOptionsBuilder.devRuntimeDirectories.map(_.log.toFile)
       .getOrElse(dataDir / "system" / "log")
-    val ideaLog = scala.xml.Utility.escape((logDirectory / "idea.log").toString)
-    val jpsLog = scala.xml.Utility.escape((logDirectory / "build-log" / "build.log").toString)
+    val ideaLog = xml((logDirectory / "idea.log").toString)
+    val jpsLog = xml((logDirectory / "build-log" / "build.log").toString)
 
     s"""<component name="ProjectRunConfigurationManager">
-       |  <configuration default="false" name="$configurationName" type="Application" factoryName="Application">
+       |  <configuration default="false" name="${xml(configurationName)}" type="Application" factoryName="Application">
        |    $jreSettings
        |    <log_file alias="IJ LOG" path="$ideaLog" />
        |    <log_file alias="JPS LOG" path="$jpsLog" />
        |    <option name="MAIN_CLASS_NAME" value="com.intellij.idea.Main" />
-       |    <module name="$moduleName" />
+       |    <module name="${xml(moduleName)}" />
        |    <option name="VM_PARAMETERS" value="$vmOptionsStr" />
        |    <RunnerSettings RunnerId="Debug">
        |      <option name="DEBUG_PORT" value="" />
        |      <option name="TRANSPORT" value="0" />
        |      <option name="LOCAL" value="true" />
        |    </RunnerSettings>
-       |    <option name="PROGRAM_PARAMETERS" value="$programParams" />
+       |    <option name="PROGRAM_PARAMETERS" value="${xml(programParams)}" />
        |    <RunnerSettings RunnerId="Profile " />
        |    <RunnerSettings RunnerId="Run" />
        |    <ConfigurationWrapper RunnerId="Debug" />
@@ -219,14 +222,11 @@ class IdeaConfigBuilder(
   }
 
   private def buildRunVmOptionsString(vmOptions: CustomIntellijVMOptions): String = {
-    val bootClasspathJarPaths = productInfoExtraDataProvider.bootClasspathJars.map(_.toString)
-    val bootClasspathString = bootClasspathJarPaths.mkString(File.pathSeparator)
-    val vmOptionsSeq = intellijVMOptionsBuilder.build(
-      vmOptions = vmOptions,
-      quoteValues = true,
-      forTests = false,
-    )
-    s"""${IntellijVMOptionsBuilder.PathClassLoaderOption} -cp &quot;$bootClasspathString&quot; ${vmOptionsSeq.mkString(" ")}"""
+    val bootClasspath = productInfoExtraDataProvider.bootClasspathJars.mkString(File.pathSeparator)
+    val classpathOptions = ParsedJvmArgument.literals(Seq(
+      IntellijVMOptionsBuilder.PathClassLoaderOption, "-cp", bootClasspath))
+    val arguments = classpathOptions ++ intellijVMOptionsBuilder.buildArguments(vmOptions, forTests = false)
+    xml(JvmArgumentSerialization.intellijRunConfigurationArguments(arguments))
   }
 
   private def generateModuleName(sourceSetModuleSuffix: String): String =
@@ -240,13 +240,14 @@ class IdeaConfigBuilder(
     val argFilePath = runConfigDir / "junit_template_argfile.txt"
     writeToFile(argFilePath, vmOptionsStr)
 
-    val vmOptionsStrArgfile = s"&quot;@${argFilePath.getAbsolutePath}&quot;"
+    val templateArguments = ParsedJvmArgument.literals(Seq("-cp", "", "@" + argFilePath.getAbsolutePath))
+    val vmOptionsStrArgfile = xml(JvmArgumentSerialization.intellijRunConfigurationArguments(templateArguments))
 
     val moduleName = generateModuleName(sourceSetModuleSuffix = "test")
 
     val searchScope = if (options.testSearchScope.nonEmpty)
       s"""<option name="TEST_SEARCH_SCOPE">
-         |      <value defaultName="${options.testSearchScope}" />
+         |      <value defaultName="${xml(options.testSearchScope)}" />
          |    </option>""".stripMargin
     else ""
 
@@ -262,9 +263,9 @@ class IdeaConfigBuilder(
        |    <option name="MAIN_CLASS_NAME" value="" />
        |    <option name="METHOD_NAME" value="" />
        |    <option name="TEST_OBJECT" value="class" />
-       |    <module name="$moduleName" />
-       |    <option name="VM_PARAMETERS" value="-cp &quot;&quot; $vmOptionsStrArgfile" />
-       |    <option name="WORKING_DIRECTORY" value="${options.workingDir}" />
+       |    <module name="${xml(moduleName)}" />
+       |    <option name="VM_PARAMETERS" value="$vmOptionsStrArgfile" />
+       |    <option name="WORKING_DIRECTORY" value="${xml(options.workingDir)}" />
        |    $searchScope
        |    <RunnerSettings RunnerId="Profile " />
        |    <RunnerSettings RunnerId="Run" />
@@ -274,7 +275,7 @@ class IdeaConfigBuilder(
        |      <!-- We need to explicitly build the project, build artifact doesn't compile the tests -->
        |      <option name="Make" enabled="true" />
        |      <option name="BuildArtifacts" enabled="true">
-       |        <artifact name="$artifactName" />
+       |        <artifact name="${xml(artifactName)}" />
        |      </option>
        |    </method>
        |  </configuration>
@@ -284,12 +285,9 @@ class IdeaConfigBuilder(
   private def escapeBackslash(s: String): String = s.replace("\\", "\\\\")
 
   private def buildTestVmOptionsString: String = {
-    val classpathStr = escapeBackslash(testClasspath.mkString(File.pathSeparator))
-    val quotedClasspathStr = "\"" + classpathStr + "\""
-    val vmOptionsEscaped = testIntellijVMOptionsBuilder.getOrElse(intellijVMOptionsBuilder).buildQuotedNoEscapeXml(
-      vmOptions = testIntellijVMOptions,
-      forTests = true,
-    ).map(escapeBackslash)
-    (Seq("-cp", quotedClasspathStr) ++ vmOptionsEscaped).mkString(System.lineSeparator())
+    val classpathOptions = ParsedJvmArgument.literals(Seq("-cp", testClasspath.mkString(File.pathSeparator)))
+    val vmOptions = testIntellijVMOptionsBuilder.getOrElse(intellijVMOptionsBuilder)
+      .buildArguments(testIntellijVMOptions, forTests = true)
+    JvmArgumentSerialization.javaArgumentFileArguments(classpathOptions ++ vmOptions)
   }
 }

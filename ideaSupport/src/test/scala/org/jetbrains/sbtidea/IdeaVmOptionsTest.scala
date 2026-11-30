@@ -64,7 +64,7 @@ class IdeaVmOptionsTest extends AnyFunSuite with Matchers with TmpDirUtils {
     val quotedKeys = asSeq.filter(s => mustBeQuoted.exists(s.contains(_)))
     quotedKeys.size shouldBe mustBeQuoted.size
     quotedKeys.foreach { option =>
-      option should endWith regex s"=$Q.+$Q$$"
+      option should endWith regex s"$Q-D.+$Q$$"
     }
   }
 
@@ -73,7 +73,7 @@ class IdeaVmOptionsTest extends AnyFunSuite with Matchers with TmpDirUtils {
     val quotedKeys = asSeq.filter(s => mustBeQuoted.exists(s.contains(_)))
     quotedKeys.size shouldBe mustBeQuoted.size
     quotedKeys.foreach { option =>
-      option shouldNot endWith regex s"=$Q.+$Q$$"
+      option shouldNot endWith regex s"$Q-D.+$Q$$"
     }
   }
 
@@ -101,14 +101,14 @@ class IdeaVmOptionsTest extends AnyFunSuite with Matchers with TmpDirUtils {
       vmOptionsBuilder.build(withStalePaths, forTests = true, quoteValues = false)
         .filterNot(isRuntimeOption)
     assertPropertiesDefaults(actual, dirs.config)
-    builder.buildQuotedNoEscapeXml(withStalePaths, forTests = true) should contain("-Didea.system.path=\"custom system\"")
-    builder.buildQuotedNoEscapeXml(withStalePaths, forTests = true) should contain(s"""-Didea.plugins.path="$pluginsPath"""")
-    builder.build(withStalePaths, forTests = true, quoteValues = true) should contain("-Didea.config.path=&quot;custom config&quot;")
-    builder.build(withStalePaths, forTests = true, quoteValues = true) should contain(s"-Didea.plugins.path=&quot;$pluginsPath&quot;")
+    builder.buildQuotedNoEscapeXml(withStalePaths, forTests = true) should contain("\"-Didea.system.path=custom system\"")
+    builder.buildQuotedNoEscapeXml(withStalePaths, forTests = true) should contain(s""""-Didea.plugins.path=$pluginsPath"""")
+    builder.build(withStalePaths, forTests = true, quoteValues = true) should contain("&quot;-Didea.config.path=custom config&quot;")
+    builder.build(withStalePaths, forTests = true, quoteValues = true) should contain(s"&quot;-Didea.plugins.path=$pluginsPath&quot;")
     builder.buildQuotedNoEscapeXml(withStalePaths, forTests = true) should contain(
-      s"""-Didea.properties.file="${dirs.config.resolve("idea.properties")}"""")
+      s""""-Didea.properties.file=${dirs.config.resolve("idea.properties")}"""")
     builder.build(withStalePaths, forTests = true, quoteValues = true) should contain(
-      s"-Didea.properties.file=&quot;${dirs.config.resolve("idea.properties")}&quot;")
+      s"&quot;-Didea.properties.file=${dirs.config.resolve("idea.properties")}&quot;")
     builder.build(vmOptions, forTests = false, quoteValues = false) shouldBe
       vmOptionsBuilder.build(vmOptions, forTests = false, quoteValues = false)
   }
@@ -256,9 +256,9 @@ class IdeaVmOptionsTest extends AnyFunSuite with Matchers with TmpDirUtils {
     val actual = builder.build(options, forTests = forTests, quoteValues = false)
     property(actual, "idea.project.path") shouldBe selected.config.resolve("projects").toString
     builder.build(options, forTests = forTests, quoteValues = true) should contain(
-      s"-Didea.project.path=&quot;${selected.config.resolve("projects")}&quot;")
+      s"&quot;-Didea.project.path=${selected.config.resolve("projects")}&quot;")
     builder.buildQuotedNoEscapeXml(options, forTests = forTests) should contain(
-      s"""-Didea.project.path="${selected.config.resolve("projects")}"""")
+      s""""-Didea.project.path=${selected.config.resolve("projects")}"""")
     java.nio.file.Files.exists(home) shouldBe false
   }
 
@@ -273,12 +273,12 @@ class IdeaVmOptionsTest extends AnyFunSuite with Matchers with TmpDirUtils {
 
     val xmlOptions = vmOptionsBuilder.build(options, forTests = forTests, quoteValues = true)
     val xml = scala.xml.XML.loadString("<option value=\"" + xmlOptions.mkString(" ") + "\" />")
-    (xml \ "@value").text should include(configOption)
-    (xml \ "@value").text should include("-Didea.project.path=\"" + config.resolve("projects") + "\"")
+    (xml \ "@value").text should include("\"-Didea.config.path=\\\"" + config + "\\\"\"")
+    (xml \ "@value").text should include("\"-Didea.project.path=" + config.resolve("projects") + "\"")
 
     val junitOptions = vmOptionsBuilder.buildQuotedNoEscapeXml(options, forTests = forTests)
-    junitOptions should contain("-Didea.project.path=\"" + config.resolve("projects") + "\"")
-    junitOptions should contain(configOption)
+    junitOptions should contain("\"-Didea.project.path=" + config.resolve("projects") + "\"")
+    junitOptions should contain("\"-Didea.config.path=\\\"" + config + "\\\"\"")
   }
 
   private def assertWelcomeProjects(builder: IntellijVMOptionsBuilder, config: Path, forTests: Boolean = false): Unit =
@@ -322,8 +322,8 @@ class IdeaVmOptionsTest extends AnyFunSuite with Matchers with TmpDirUtils {
     assertPropertiesDefaults(actual, selected.config)
     property(actual, "idea.project.path") shouldBe selected.config.resolve("projects").toString
     builder.buildQuotedNoEscapeXml(conflicting, forTests = false) should contain(
-      s"""-Didea.config.path="${selected.config}"""")
+      s""""-Didea.config.path=${selected.config}"""")
     builder.buildQuotedNoEscapeXml(conflicting, forTests = false) should contain(
-      s"""-Didea.properties.file="${selected.config.resolve("idea.properties")}"""")
+      s""""-Didea.properties.file=${selected.config.resolve("idea.properties")}"""")
   }
 }

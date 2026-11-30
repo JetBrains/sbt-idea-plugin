@@ -6,6 +6,7 @@ import java.io.File
 import java.nio.charset.StandardCharsets
 
 trait ProductInfoExtraDataProvider {
+  /** Literal arguments: one option per SDK file line or product-info array entry; quotes are data. */
   def vmOptionsAll: Seq[String]
   def bootClasspathJars: Seq[File]
   def productModulesJars: Seq[File]
@@ -26,7 +27,9 @@ final class ProductInfoExtraDataProviderImpl(
 
   lazy val vmOptionsAll: Seq[String] = {
     val vmOptionsFile = intellijBaseDir / launch.vmOptionsFilePath
+    // Match the native launcher's line format, without tokenizing spaces or unquoting values.
     val fromFile = IO.readLines(vmOptionsFile, StandardCharsets.UTF_8)
+      .map(_.trim).filter(line => line.nonEmpty && !line.startsWith("#"))
     val additional = launch.additionalJvmArguments
     val options = fromFile ++ additional
     val optionsSubstituted = options.map(substituteVariables)

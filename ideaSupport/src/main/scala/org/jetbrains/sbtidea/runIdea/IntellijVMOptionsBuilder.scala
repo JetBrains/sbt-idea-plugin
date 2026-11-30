@@ -2,7 +2,7 @@ package org.jetbrains.sbtidea.runIdea
 
 import org.jetbrains.sbtidea.*
 import org.jetbrains.sbtidea.download.api.IdeInstallationContext
-import org.jetbrains.sbtidea.jvmargs.ParsedJvmArgument
+import org.jetbrains.sbtidea.jvmargs.{JvmArgumentSerializationFormat, JvmArgumentSerialization, ParsedJvmArgument}
 import org.jetbrains.sbtidea.productInfo.ProductInfoExtraDataProvider
 import org.jetbrains.sbtidea.runIdea.CustomIntellijVMOptions.DebugInfo
 
@@ -45,103 +45,74 @@ final case class IntellijVMOptionsBuilder(
   def withCustomSystemAndConfigDir(dirsPrefix: String): IntellijVMOptionsBuilder =
     copy(customSystemAndConfigDirPrefix = Some(dirsPrefix))
 
+  /** Builds literal arguments once; output encodings belong to the launcher boundary. */
   private[sbtidea] def buildArguments(
     vmOptions: CustomIntellijVMOptions,
     forTests: Boolean,
-  ): Seq[ParsedJvmArgument] =
-    ParsedJvmArgument.literals(build(vmOptions, forTests, quoteValues = false))
+  ): Seq[ParsedJvmArgument] = {
+    val arguments = buildOptions(vmOptions, forTests)
+    val selectedDirectories = if (forTests) testRuntimeDirectories else devRuntimeDirectories
+    selectedDirectories match {
+      case Some(directories) =>
+        arguments.filterNot(argument => IntellijTestRuntimeDirectories.isIntellijDirectoryOption(argument.value)) ++
+          ParsedJvmArgument.literals(directories.jvmOptions)
+      case None =>
+        arguments
+    }
+  }
 
+  /**
+   * Compatibility adapter returning literal arguments for sbt or XML-encoded IntelliJ run-configuration parameter fragments.
+   *
+   * @param vmOptions custom options; every extraOptions entry is one literal JVM argument
+   * @param forTests whether to select test defaults and directories
+   * @param quoteValues false for literal argv; true for IntelliJ run-configuration parameter syntax embedded in XML
+   * @return arguments in launch order, encoded only when quoteValues is true
+   */
   def build(
     vmOptions: CustomIntellijVMOptions,
     forTests: Boolean,
     quoteValues: Boolean,
-  ): Seq[String] = buildImpl(
-    vmOptions = vmOptions,
-    forTests = forTests,
-    quoteValues = quoteValues,
-    escapeXml = true,
-  ).filter(_.nonEmpty)
+  ): Seq[String] = {
+    val arguments = buildArguments(vmOptions, forTests)
+    if (quoteValues)
+      arguments.map(JvmArgumentSerialization.intellijRunConfigurationArgument)
+        .map(argument => JvmArgumentSerialization.xmlAttribute(argument.textFor(JvmArgumentSerializationFormat.IntellijRunConfiguration)))
+    else
+      ParsedJvmArgument.values(arguments)
+  }
 
+  /**
+   * Compatibility adapter producing one Java argument-file token per argument, with no XML encoding.
+   *
+   * @param vmOptions custom options whose strings contain literal values, including literal quotes
+   * @param forTests whether to select test defaults and directories
+   * @return tokens suitable for a Java argument file, in launch order
+   */
   def buildQuotedNoEscapeXml(
     vmOptions: CustomIntellijVMOptions,
     forTests: Boolean,
-  ): Seq[String] = buildImpl(
-    vmOptions = vmOptions,
-    forTests = forTests,
-    quoteValues = true,
-    escapeXml = false
-  ).filter(_.nonEmpty)
+  ): Seq[String] =
+    buildArguments(vmOptions, forTests).map(JvmArgumentSerialization.javaArgumentFileArgument)
+      .map(_.textFor(JvmArgumentSerializationFormat.JavaArgumentFile))
 
-  private def buildImpl(
-    vmOptions: CustomIntellijVMOptions,
-    forTests: Boolean,
-    quoteValues: Boolean,
-    escapeXml: Boolean,
-  ): Seq[String] = {
-    val options = buildOptions(vmOptions, quoteValues, escapeXml, forTests)
-    val selectedDirectories = if (forTests) testRuntimeDirectories else devRuntimeDirectories
-    if (selectedDirectories.nonEmpty) {
-      val directoryOptions = selectedDirectories.get.jvmOptions.map { option =>
-        val Array(key, value) = option.split("=", 2)
-        val quotedValue =
-          if (!quoteValues) value
-          else if (escapeXml) scala.xml.Utility.escape(value).xmlQuote
-          else "\"" + value + "\""
-        s"$key=$quotedValue"
-      }
-      options.filterNot(IntellijTestRuntimeDirectories.isIntellijDirectoryOption) ++ directoryOptions
-    } else options
-  }
+  private def buildOptions(options: CustomIntellijVMOptions, forTests: Boolean): Seq[ParsedJvmArgument] = {
+    val sdkOptions = productInfoExtraDataProvider.vmOptionsAll.filterNot { option =>
+      IntellijRuntimeProperties.isOption(option, IntellijRuntimeProperties.Selector) ||
+        IntellijRuntimeProperties.isOption(option, IntellijRuntimeProperties.PropertiesFile) ||
+        forTests && option.startsWith("-Djava.system.class.loader=")
+    }.filter(_.nonEmpty)
+    val extraOptions = mutable.ArrayBuffer.empty[ParsedJvmArgument]
+    def add(value: String): Unit = extraOptions += ParsedJvmArgument.literal(value)
 
-  private def buildOptions(
-    options: CustomIntellijVMOptions,
-    quoteValues: Boolean,
-    escapeXml: Boolean,
-    forTests: Boolean
-  ): Seq[String] = {
-    def escapeForXml(line: String): String =
-      if (quoteValues && escapeXml) scala.xml.Utility.escape(line)
-      else line
-
-    // XML attributes need escaping; direct JVM arguments and Java argument files retain their values.
-    val defaultOptionsFromProductInfoOriginal =
-      productInfoExtraDataProvider.vmOptionsAll.filterNot { option =>
-        IntellijRuntimeProperties.isOption(option, IntellijRuntimeProperties.Selector) ||
-          IntellijRuntimeProperties.isOption(option, IntellijRuntimeProperties.PropertiesFile)
-      }.map(escapeForXml)
-
-    val defaultOptionsFromProductInfoFiltered = if (forTests)
-      defaultOptionsFromProductInfoOriginal.filterNot { optionLine =>
-        // By default, the additional VM options contain these options that should not be in tests
-        //  -Djava.system.class.loader=com.intellij.util.lang.PathClassLoader
-        optionLine.startsWith("-Djava.system.class.loader=")
-      }
-    else
-      defaultOptionsFromProductInfoOriginal
-
-    val extraOptions = mutable.ArrayBuffer[String]()
-
-    def qq(str: String): String =
-      if (!quoteValues)
-        str
-      else if (escapeXml)
-        scala.xml.Utility.escape(str).xmlQuote
-      else
-        s""""$str""""
-
-    options.debugInfo match {
-      case Some(DebugInfo(debugPort, suspend)) =>
-        val suspendValue = if (suspend) "y" else "n"
-        extraOptions += s"-agentlib:jdwp=transport=dt_socket,server=y,suspend=$suspendValue,address=$debugPort"
-      case _ =>
+    options.debugInfo.foreach { case DebugInfo(debugPort, suspend) =>
+      val suspendValue = if (suspend) "y" else "n"
+      add(s"-agentlib:jdwp=transport=dt_socket,server=y,suspend=$suspendValue,address=$debugPort")
     }
+    if (!forTests)
+      add("-Didea.is.internal=true")
 
-    if (!forTests) {
-      extraOptions += "-Didea.is.internal=true"
-    }
-
-    extraOptions += s"-Dplugin.path=${qq(pluginPath.toString)}"
-
+    add(s"-Dplugin.path=$pluginPath")
     val (systemDirName, configDirName) = customSystemAndConfigDirPrefix match {
       case Some(prefix) =>
         (s"$prefix-system", s"$prefix-config")
@@ -149,70 +120,48 @@ final case class IntellijVMOptionsBuilder(
         if (forTests) ("test-system", "test-config")
         else ("system", "config")
     }
-    val (systemPath, configPath) = (ideaHome.resolve(systemDirName), ideaHome.resolve(configDirName))
-
-    // Managed directory keys win over VM options. Legacy builders can still select config through extraOptions.
+    val systemPath = ideaHome.resolve(systemDirName)
+    val configPath = ideaHome.resolve(configDirName)
+    val customArguments = ParsedJvmArgument.literals(options.extraOptions)
+    // Managed keys win; only legacy builders select config through a custom -D option.
     val selectedDirectories = if (forTests) testRuntimeDirectories else devRuntimeDirectories
     val effectiveConfig = selectedDirectories.map(_.config).getOrElse {
-      IntellijRuntimeProperties.unquotedValue(ParsedJvmArgument.literals(options.extraOptions), "idea.config.path")
+      IntellijRuntimeProperties.unquotedValue(customArguments, "idea.config.path")
         .map(Paths.get(_)).getOrElse(configPath)
     }
-    IntellijRuntimeProperties.defaults(effectiveConfig).foreach { case (key, value) =>
-      extraOptions += s"-D$key=${qq(value)}"
-    }
-    IntellijRuntimeProperties.welcomeProjectDefaults(platform, effectiveConfig).foreach { case (key, value) =>
-      extraOptions += s"-D$key=${qq(value)}"
-    }
+    val defaults = IntellijRuntimeProperties.defaults(effectiveConfig) ++
+      IntellijRuntimeProperties.welcomeProjectDefaults(platform, effectiveConfig)
+    defaults.foreach { case (key, value) => add(s"-D$key=$value") }
 
-    // Test dependencies are already on the classpath. Do not discover plugins imported into Dev IDEA.
+    // Test dependencies are on the classpath; do not discover plugins imported into Dev IDEA.
     val customPluginsPath = if (forTests)
       IntellijTestRuntimeDirectories.pluginsDirectory(testRuntimeDirectories.map(_.config).getOrElse(configPath))
     else
       intellijDirectory.resolve(IdeInstallationContext.customPluginsDirName)
-    val logPath = systemPath.resolve("log")
+    // IntelliJ requires these paths when idea.paths.selector is set.
+    // See com.intellij.idea.SystemHealthMonitor#checkIdeDirectories.
+    add(s"-Didea.system.path=$systemPath")
+    add(s"-Didea.config.path=$configPath")
+    add(s"-Didea.plugins.path=$customPluginsPath")
+    add(s"-Didea.log.path=${systemPath.resolve("log")}")
 
-    // IntelliJ requires all these paths to be set when the "idea.paths.selector" VM option is used.
-    // See com.intellij.idea.SystemHealthMonitor#checkIdeDirectories
-    extraOptions += s"-Didea.system.path=${qq(systemPath.toString)}"
-    extraOptions += s"-Didea.config.path=${qq(configPath.toString)}"
-    extraOptions += s"-Didea.plugins.path=${qq(customPluginsPath.toString)}"
-    extraOptions += s"-Didea.log.path=${qq(logPath.toString)}"
-
-    extraOptions ++= Seq(
-      // Disable platform updates in Dev IDEA.
-      // In Dev IDEA we use the version specified in sbt build definition via the `intellijBuild` setting.
-      // see com.intellij.openapi.updateSettings.impl.ExternalUpdateManager#ExternalUpdateManager
-      // see org.jetbrains.plugins.scala.components.ScalaPluginUpdater.suggestIdeaUpdate
-      "-Dide.no.platform.update=true",
-
-      // Not required, but won't hurt. Originally added by Michael in revision 174ce88a.
-      "-Didea.initially.ask.config=true",
-    )
-
+    // The development SDK is selected by the build, so disable platform updates.
+    add("-Dide.no.platform.update=true")
+    add("-Didea.initially.ask.config=true")
     val platformPrefix = platform.platformPrefix
-    if (platformPrefix.nonEmpty) {
-      // Not sure what this platform prefix is needed for
-      extraOptions += s"-Didea.platform.prefix=$platformPrefix"
-    }
+    if (platformPrefix.nonEmpty)
+      add(s"-Didea.platform.prefix=$platformPrefix")
 
     if (forTests) {
-      extraOptions += "-Didea.use.core.classloader.for.plugin.path=true"
-      extraOptions += "-Didea.force.use.core.classloader=true"
-      // Note: Gradle plugins pass some extra VM options in org.jetbrains.intellij.platform.gradle.tasks.TestIdeTask:
-      // https://github.com/JetBrains/intellij-platform-gradle-plugin/blob/main/src/main/kotlin/org/jetbrains/intellij/platform/gradle/tasks/RunIdeTask.kt#L68
-      // But it seems like they are not mandatory, and we are not that sure we want/need to add them as well.
+      add("-Didea.use.core.classloader.for.plugin.path=true")
+      add("-Didea.force.use.core.classloader=true")
     }
-
-    // Set log level to warning explicitly, as 262+ IDEs disable it by default
-    extraOptions += "-Dintellij.console.log.level=warning"
-
-    options.xmx.foreach(v => extraOptions += s"-Xmx${v}m")
-    options.xms.foreach(v => extraOptions += s"-Xms${v}m")
-    extraOptions ++= options.extraOptions.map(escapeForXml)
-
-    // NOTE: first go the default options, then extra options
-    // Some extra options can potentially override the default (it depends on the concrete option, e.g. it can work for -Xmx)
-    defaultOptionsFromProductInfoFiltered ++ extraOptions
+    // Set log level to warning explicitly, as 262+ IDEs disable it by default.
+    add("-Dintellij.console.log.level=warning")
+    options.xmx.foreach(value => add(s"-Xmx${value}m"))
+    options.xms.foreach(value => add(s"-Xms${value}m"))
+    // Appending preserves the JVM's last-value-wins semantics for custom options.
+    ParsedJvmArgument.literals(sdkOptions) ++ extraOptions ++ customArguments
   }
 }
 
