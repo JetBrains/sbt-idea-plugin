@@ -13,7 +13,7 @@ later for launchers. It does not enumerate every input format or retain an argum
 
 | Source | Input representation | Reader or construction entry point |
 | --- | --- | --- |
-| SDK `.vmoptions` file | One argument per nonblank, noncomment line; quotes and internal spaces are literal | [`ProductInfoExtraDataProviderImpl.vmOptionsAll`](../ideaSupport/src/main/scala/org/jetbrains/sbtidea/productInfo/ProductInfoExtraDataProvider.scala) |
+| SDK `.vmoptions` file | One argument per nonblank, noncomment line; quotes and internal spaces are literal | [`ProductInfoExtraDataProviderImpl.readSdkVmOptionsFile`](../ideaSupport/src/main/scala/org/jetbrains/sbtidea/productInfo/ProductInfoExtraDataProvider.scala), called by `vmOptionsAll` |
 | `product-info.json` → `additionalJvmArguments` | JSON array of strings; JSON escapes are decoded, then each string is one argument | [`ProductInfoParser.parse`](../ideaSupport/src/main/scala/org/jetbrains/sbtidea/productInfo/ProductInfoParser.scala), then `ProductInfoExtraDataProviderImpl.vmOptionsAll` |
 | `customIntellijVMOptions`, including `Test / customIntellijVMOptions` | `extraOptions` is a sequence of literal strings; heap and debug settings construct individual arguments | [`IntellijVMOptionsBuilder.buildOptions`](../ideaSupport/src/main/scala/org/jetbrains/sbtidea/runIdea/IntellijVMOptionsBuilder.scala) |
 | Additional run configurations' `extraVmOptions` | Sequence of literal argument strings, appended to the development options | [`IdeaConfigBuilder.build`](../ideaSupport/src/main/scala/org/jetbrains/sbtidea/tasks/IdeaConfigBuilder.scala), through `CustomIntellijVMOptions.withExtraOptions` |
@@ -24,8 +24,8 @@ later for launchers. It does not enumerate every input format or retain an argum
 
 `ProductInfoParser.parse` reads the JSON document and decodes it into `ProductInfo` and `Launch`
 values using Spray JSON. The selected OS/architecture launch record identifies the bundled
-`.vmoptions` file through `vmOptionsFilePath`, relative to the SDK root. `vmOptionsAll` reads that
-file as UTF-8, trims each line, and ignores empty lines and lines beginning with `#` after trimming.
+`.vmoptions` file through `vmOptionsFilePath`, relative to the SDK root. `readSdkVmOptionsFile` reads
+that file as UTF-8, trims each line, and ignores empty lines and lines beginning with `#` after trimming.
 It does not split a line at spaces, remove quotes, or interpret argument-file escapes or inline comments.
 
 JSON decoding is a separate step from interpreting JVM arguments. These two source representations

@@ -27,14 +27,25 @@ final class ProductInfoExtraDataProviderImpl(
 
   lazy val vmOptionsAll: Seq[String] = {
     val vmOptionsFile = intellijBaseDir / launch.vmOptionsFilePath
-    // Match the native launcher's line format, without tokenizing spaces or unquoting values.
-    val fromFile = IO.readLines(vmOptionsFile, StandardCharsets.UTF_8)
-      .map(_.trim).filter(line => line.nonEmpty && !line.startsWith("#"))
+    val fromFile = readSdkVmOptionsFile(vmOptionsFile)
     val additional = launch.additionalJvmArguments
     val options = fromFile ++ additional
     val optionsSubstituted = options.map(substituteVariables)
     optionsSubstituted
   }
+
+  /**
+   * Reads one literal argument per SDK file line, trimming whitespace and ignoring blank/comment lines.
+   * Internal spaces and quotes are preserved: `-Dmessage="hello world"` is one argument containing quotes.
+   * See the [[https://github.com/JetBrains/sbt-idea-plugin/blob/master/docs/jvm-arguments.md#input-sources-and-decoding input-source reference]]
+   * for file formats and the separate launcher serialization step.
+   *
+   * @param file bundled VM-options file selected by the SDK's product-info launch record
+   * @return literal arguments in file order, before installation-variable substitution
+   */
+  private def readSdkVmOptionsFile(file: File): Seq[String] =
+    IO.readLines(file, StandardCharsets.UTF_8)
+      .map(_.trim).filter(line => line.nonEmpty && !line.startsWith("#"))
 
   /**
    * VM option can have a variable inside, for example {{{
