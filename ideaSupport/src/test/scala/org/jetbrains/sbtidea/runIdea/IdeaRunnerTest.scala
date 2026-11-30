@@ -4,7 +4,7 @@ import org.jetbrains.sbtidea.IntellijTestRuntimeDirectories.RuntimeDirectories
 import org.jetbrains.sbtidea.download.jbr.JbrInstaller
 import org.jetbrains.sbtidea.jvmargs.ParsedJvmArgument
 import org.jetbrains.sbtidea.productInfo.ProductInfoExtraDataProvider
-import org.jetbrains.sbtidea.{CapturingLogger, IntelliJPlatform, IntellijTestRuntimeDirectories, PluginLogger, RuntimePurpose, TmpDirUtils}
+import org.jetbrains.sbtidea.{CapturingLogger, IntelliJPlatform, IntellijTestRuntimeDirectories, JvmArgumentProbe, JvmArgumentTestData, PluginLogger, RuntimePurpose, TmpDirUtils}
 import org.scalatest.funsuite.AnyFunSuite
 import org.scalatest.matchers.should.Matchers
 
@@ -92,6 +92,41 @@ class IdeaRunnerTest extends AnyFunSuite with Matchers with TmpDirUtils {
     assert(!Files.exists(root.resolve("unavailable sdk")), "The command override must not require SDK resolution")
   }
 
+  test("runIDE preserves literal JVM arguments through production preparation and execution") {
+    assertLiteralLaunch(RuntimePurpose.RunIDE)
+  }
+
+  test("indexing preserves literal JVM arguments through production preparation and execution") {
+    assertLiteralLaunch(RuntimePurpose.BuildIndex)
+  }
+
+  private def assertLiteralLaunch(purpose: RuntimePurpose): Unit = {
+    val root = newTmpDir
+    val sdk = sdkWithRuntime(root)
+    val classes = Paths.get(classOf[JvmArgumentProbe].getProtectionDomain.getCodeSource.getLocation.toURI).toFile
+    val provider = new StubProductInfo(root) {
+      override val bootJars: Seq[File] = Seq(classes)
+    }
+    val output = root.resolve("observed.properties")
+    val custom = JvmArgumentTestData.arguments :+ JvmArgumentTestData.controlArgument
+    val runner = new IdeaRunner(sdk, provider, CustomIntellijVMOptions(debugInfo = None, extraOptions = custom),
+      vmOptionsBuilder(root, provider), blocking = true, discardOutput = false) {
+      override private[runIdea] def prepareLaunch(): IdeaRunner.PreparedLaunch = {
+        val launch = super.prepareLaunch()
+        assert(!Files.exists(root.resolve("home")), "Preparation created runtime directories")
+        // Only substitute the GUI entry point and its class loader; retain production options and classpath.
+        launch.copy(jvmOptions = launch.jvmOptions.filterNot(_.value == IntellijVMOptionsBuilder.PathClassLoaderOption),
+          mainClass = classOf[JvmArgumentProbe].getName, programArguments = Seq(output.toString))
+      }
+      override protected def getJavaExecutable(jre: JRE): Path = javaExecutable
+    }
+    CapturingLogger.captureLog {
+      runner.runWithRuntimeLogging(purpose, "probe", PluginLogger) shouldBe 0
+    }
+    JvmArgumentTestData.assertObserved(JvmArgumentTestData.read(output), custom)
+    assert(!Files.exists(root.resolve("home")), "Launch created unused runtime directories")
+  }
+
   private def assertRuntimeLogging(purpose: RuntimePurpose, expectedDisplayName: String): Unit = {
     val root = Files.createDirectories(newTmpDir.resolve("paths with spaces"))
     val source = writeProbe(root)
@@ -161,7 +196,7 @@ class IdeaRunnerTest extends AnyFunSuite with Matchers with TmpDirUtils {
     source
   }
 
-  private final class StubProductInfo(root: Path) extends ProductInfoExtraDataProvider {
+  private class StubProductInfo(root: Path) extends ProductInfoExtraDataProvider {
     val bootJars: Seq[File] = Seq(root.resolve("first jar.jar").toFile, root.resolve("second.jar").toFile)
     var classpathReads: Int = 0
     override def vmOptionsAll: Seq[String] = Seq(

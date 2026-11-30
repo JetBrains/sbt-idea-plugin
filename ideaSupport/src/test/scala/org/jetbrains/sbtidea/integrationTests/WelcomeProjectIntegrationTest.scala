@@ -1,7 +1,8 @@
 package org.jetbrains.sbtidea.integrationTests
 
-import org.jetbrains.sbtidea.{CheckoutRuntimeDirectories, IdeaConfigBuildingOptions, IntelliJPlatform, JbrPlatform}
-import org.jetbrains.sbtidea.productInfo.{OS, ProductInfoExtraDataProviderImpl, ProductInfoParser}
+import org.jetbrains.sbtidea.{CheckoutRuntimeDirectories, IdeaConfigBuildingOptions, IntelliJPlatform, JbrPlatform, JvmArgumentTestData}
+import org.jetbrains.sbtidea.jvmargs.{JvmArgumentSerialization, ParsedJvmArgument}
+import org.jetbrains.sbtidea.productInfo.{ProductInfoExtraDataProvider, OS, ProductInfoExtraDataProviderImpl, ProductInfoParser}
 import org.jetbrains.sbtidea.runIdea.{CustomIntellijVMOptions, IntellijAwareRunner, IntellijVMOptionsBuilder}
 import org.jetbrains.sbtidea.tasks.IdeaConfigBuilder
 import org.jetbrains.sbtidea.testUtils.SbtProjectFilesUtils.{runProcess, runSbtProcess}
@@ -23,7 +24,8 @@ class WelcomeProjectIntegrationTest extends SbtIdeaPluginIntegrationTestBase wit
     if (OS.current == OS.Windows) s"$name.exe" else name).toString
 
   private lazy val probeClasses: File = {
-    val root = newTmpDir.toFile
+    val root = newTmpDir.toFile / "classes & 'quotes' Ω"
+    IO.createDirectory(root)
     val sources = Seq("WelcomeProjectProbe.java", "WelcomeProjectLaunchProbe.java").map { name =>
       val source = root / name
       val input = getClass.getResourceAsStream(s"/integrationTests/$name")
@@ -87,15 +89,46 @@ class WelcomeProjectIntegrationTest extends SbtIdeaPluginIntegrationTestBase wit
     assertQuotedLegacyConfig(forTests = true, generatedConfiguration = true)
   }
 
-  private def assertQuotedLegacyConfig(forTests: Boolean, generatedConfiguration: Boolean): Unit = {
+  test("additional Application configurations preserve literal arguments after SDK parsing") {
+    assertQuotedLegacyConfig(forTests = false, generatedConfiguration = true, configurationKind = "additional")
+  }
+
+  test("split backend configurations preserve literal arguments and keep client properties unquoted") {
+    assertQuotedLegacyConfig(forTests = false, generatedConfiguration = true, configurationKind = "split")
+  }
+
+  test("IDEA's pinned parser exactly reverses complete-argument serialization") {
     val root = newTmpDir.toFile
-    val home = root / "temporary user home"
+    val corpus = Seq("", " ", "\tline\nnext\r", "single'quotes'", "|pipe|", "&quot; \u03a9") ++
+      (0 to 4).flatMap { count =>
+        val slashes = "\\" * count
+        Seq("plain" + slashes, "with spaces" + slashes, "before" + slashes + "\"after",
+          slashes + "\"", "\"with space" + slashes + "\"")
+      }
+    val input = root / "parameters.txt"
+    val output = root / "parsed.properties"
+    IO.write(input,
+      JvmArgumentSerialization.intellijRunConfigurationArguments(ParsedJvmArgument.literals(corpus)))
+    val classpath = Seq(probeClasses, sdk / "lib" / "*").map(_.getPath).mkString(java.io.File.pathSeparator)
+    runProcess(Seq(executable("java"), "-cp", classpath, "WelcomeProjectLaunchProbe", "--parse-only",
+      input.getPath, output.getPath), root)
+    JvmArgumentTestData.indexed(JvmArgumentTestData.read(output.toPath), "argument") shouldBe corpus
+  }
+
+  private def assertQuotedLegacyConfig(forTests: Boolean, generatedConfiguration: Boolean,
+                                       configurationKind: String = "application"): Unit = {
+    val root = newTmpDir.toFile
+    val home = root / "temporary user home & 'quotes' Ω"
     val pluginHome = home / ".ScalaPluginIU"
     val config = pluginHome / "explicit config with spaces & ampersands"
     val builder = new IntellijVMOptionsBuilder(IntelliJPlatform.Idea, provider, (root / "plugin").toPath,
       pluginHome.toPath, sdk.toPath)
+    val literalArguments = JvmArgumentTestData.arguments ++
+      (if (generatedConfiguration) Seq(JvmArgumentTestData.controlArgument) else Nil)
+    val additionalArguments = if (configurationKind == "additional") Seq("-Dprobe.repeat=additional") else Nil
+    val expectedArguments = literalArguments ++ additionalArguments
     val custom = Seq("-Djava.awt.headless=true", "-Didea.config.path=\"" + config + "\"") ++
-      (if (forTests) Seq("-Didea.is.unit.test=true") else Nil)
+      (if (forTests) Seq("-Didea.is.unit.test=true") else Nil) ++ literalArguments
     val vmOptions = CustomIntellijVMOptions(debugInfo = None, extraOptions = custom)
     val classpathEntries = Seq(probeClasses, sdk / "lib" / "*").map(_.getAbsolutePath)
     val classpath = classpathEntries.mkString(java.io.File.pathSeparator)
@@ -106,19 +139,54 @@ class WelcomeProjectIntegrationTest extends SbtIdeaPluginIntegrationTestBase wit
       "LOCALAPPDATA" -> (home / "AppData" / "Local").getPath,
       "XDG_CONFIG_HOME" -> (home / ".config").getPath)
     if (generatedConfiguration) {
-      val dotIdea = root / ".idea"
+      val dotIdea = root / "IDEA & 'quotes' Ω"
+      val probeProvider = new ProductInfoExtraDataProvider {
+        override def vmOptionsAll: Seq[String] = provider.vmOptionsAll
+        override def bootClasspathJars: Seq[File] = classpathEntries.map(new File(_))
+        override def productModulesJars: Seq[File] = provider.productModulesJars
+        override def testFrameworkJars: Seq[File] = provider.testFrameworkJars
+      }
+      val environmentValue = "space & < > \" ' \tline\nnext"
       new IdeaConfigBuilder("quoted-config-probe", pluginHome, sdk, dotIdea, Nil, Nil, classpathEntries,
-        vmOptions, vmOptions, builder, provider, IdeaConfigBuildingOptions(
-          generateDefaultRunConfig = !forTests, generateJUnitTemplate = forTests)).build()
-      val name = if (forTests) "_template__of_JUnit.xml" else "quoted-config-probe.xml"
+        vmOptions, vmOptions, builder, probeProvider, IdeaConfigBuildingOptions(
+          generateDefaultRunConfig = !forTests,
+          additionalRunConfigs = if (configurationKind == "additional") Seq(
+            IdeaConfigBuildingOptions.AdditionalRunConfigData(" (extra)", additionalArguments)) else Nil,
+          generateRunConfigForSplitMode = configurationKind == "split", generateJUnitTemplate = forTests,
+          ideaRunEnv = Map("PROBE" -> environmentValue), ideaTestEnv = Map("PROBE" -> environmentValue))).build()
+      val name = if (forTests) "_template__of_JUnit.xml" else configurationKind match {
+        case "additional" => "quoted-config-probe (extra).xml"
+        case "split" => "quoted-config-probe (split mode).xml"
+        case _ => "quoted-config-probe.xml"
+      }
       val xml = XML.loadFile(dotIdea / "runConfigurations" / name)
+      (xml \\ "env").find(node => (node \ "@name").text == "PROBE")
+        .map(node => (node \ "@value").text) shouldBe Some(environmentValue)
+      val jreOption = (xml \\ "option").find(node => (node \ "@name").text == "ALTERNATIVE_JRE_PATH").get
+      (jreOption \ "@value").text shouldBe jbr.toString
+      if (configurationKind == "split") {
+        val client = new Properties
+        // PathManager reads custom properties as UTF-8, rather than Properties.load(InputStream)'s Latin-1.
+        val reader = Files.newBufferedReader((dotIdea / "runConfigurations" / "idea_client.properties").toPath)
+        try client.load(reader) finally reader.close()
+        client.getProperty("idea.config.path") shouldBe (pluginHome / "config_client").getPath
+        client.getProperty("idea.project.path") shouldBe (pluginHome / "config_client" / "projects").getPath
+      }
       val parameters = (xml \\ "option").find(node => (node \ "@name").text == "VM_PARAMETERS").get
       val optionsFile = root / "vm-options.txt"
       IO.write(optionsFile, (parameters \ "@value").text)
       assert(!pluginHome.exists(), "Generating configurations must not create runtime or project directories")
       val command = Seq(executable("java")) ++ runtimeOptions ++ Seq("-cp", classpath, "WelcomeProjectLaunchProbe",
-        executable("java"), optionsFile.getPath, sdk.getPath, home.getPath, classpath, output.getPath)
+        executable("java"), optionsFile.getPath, sdk.getPath, home.getPath, output.getPath)
       runProcess(command, root, envVars = environment)
+      val parsed = JvmArgumentTestData.indexed(JvmArgumentTestData.read(new File(output.getPath + ".arguments").toPath), "argument")
+      if (forTests) {
+        parsed shouldBe Seq("-cp", "", "@" + (dotIdea / "runConfigurations" / "junit_template_argfile.txt").getAbsolutePath)
+      } else {
+        parsed shouldBe Seq(IntellijVMOptionsBuilder.PathClassLoaderOption, "-cp", classpath) ++
+          builder.build(vmOptions, forTests = false, quoteValues = false) ++ additionalArguments ++
+          (if (configurationKind == "split") Seq("-Drdct.embedded.client.debug.port=7777") else Nil)
+      }
     } else {
       val options = builder.build(vmOptions, forTests = forTests, quoteValues = false)
       assert(!pluginHome.exists(), "Generating options must not create runtime or project directories")
@@ -141,6 +209,7 @@ class WelcomeProjectIntegrationTest extends SbtIdeaPluginIntegrationTestBase wit
     val observed = new Properties
     val input = Files.newInputStream(output.toPath)
     try observed.load(input) finally input.close()
+    JvmArgumentTestData.assertObserved(observed, expectedArguments)
     new File(observed.getProperty("resolved.config")).getCanonicalFile shouldBe config.getCanonicalFile
     new File(observed.getProperty("project")).getCanonicalFile shouldBe (config / "projects" / "IdeaHome").getCanonicalFile
     observed.getProperty("idea.properties.file") shouldBe (config / "idea.properties").getPath

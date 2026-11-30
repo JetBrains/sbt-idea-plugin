@@ -2,7 +2,7 @@ package org.jetbrains.sbtidea.runIdea
 
 import org.jetbrains.sbtidea.*
 import org.jetbrains.sbtidea.download.api.IdeInstallationContext
-import org.jetbrains.sbtidea.jvmargs.{JvmArgumentSerializationFormat, JvmArgumentSerialization, ParsedJvmArgument}
+import org.jetbrains.sbtidea.jvmargs.{JvmArgumentSerialization, JvmArgumentSerializationFormat, ParsedJvmArgument}
 import org.jetbrains.sbtidea.productInfo.ProductInfoExtraDataProvider
 import org.jetbrains.sbtidea.runIdea.CustomIntellijVMOptions.DebugInfo
 
@@ -62,11 +62,12 @@ final case class IntellijVMOptionsBuilder(
   }
 
   /**
-   * Compatibility adapter returning literal arguments for sbt or XML-encoded IntelliJ run-configuration parameter fragments.
+   * Compatibility adapter returning literal arguments for sbt or XML-encoded IntelliJ
+   * run-configuration parameter fragments.
    *
    * @param vmOptions custom options; every extraOptions entry is one literal JVM argument
    * @param forTests whether to select test defaults and directories
-   * @param quoteValues false for literal argv; true for IntelliJ run-configuration parameter syntax embedded in XML
+   * @param quoteValues false for literal argv; true for XML-encoded IntelliJ run-configuration syntax
    * @return arguments in launch order, encoded only when quoteValues is true
    */
   def build(
@@ -77,7 +78,10 @@ final case class IntellijVMOptionsBuilder(
     val arguments = buildArguments(vmOptions, forTests)
     if (quoteValues)
       arguments.map(JvmArgumentSerialization.intellijRunConfigurationArgument)
-        .map(argument => JvmArgumentSerialization.xmlAttribute(argument.textFor(JvmArgumentSerializationFormat.IntellijRunConfiguration)))
+        .map { argument =>
+          JvmArgumentSerialization.xmlAttribute(
+            argument.textFor(JvmArgumentSerializationFormat.IntellijRunConfiguration))
+        }
     else
       ParsedJvmArgument.values(arguments)
   }

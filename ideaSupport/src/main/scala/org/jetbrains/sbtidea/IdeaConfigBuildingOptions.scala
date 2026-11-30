@@ -23,6 +23,9 @@ object IdeaConfigBuildingOptions {
    * Describes information required to create addition run configuration.
    * These configurations should be almost the same as the default run configuration with some additional parameters
    *
+   * See the [[https://github.com/JetBrains/sbt-idea-plugin/blob/master/docs/jvm-arguments.md JVM argument reference]]
+   * for literal input conventions and launcher serialization details.
+   *
    * @param configurationNameSuffix the suffix that will be added to the default run configuration name.<br>
    *                                Examples: {{{
    *                                  default configuration name: "scalaCommunity"

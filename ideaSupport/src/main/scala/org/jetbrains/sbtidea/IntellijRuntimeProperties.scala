@@ -52,6 +52,17 @@ private[sbtidea] object IntellijRuntimeProperties {
   def unquotedValue(options: Seq[ParsedJvmArgument], key: String): Option[String] =
     value(options, key).map(stripSurroundingDoubleQuotes)
 
+  /**
+   * Removes one surrounding pair of double quotes without interpreting escapes or inner quotes.
+   * Examples show literal input and output, without Scala string escaping:
+   *
+   *  - `"hello world"` becomes `hello world`
+   *  - `hello world` remains `hello world`
+   *  - `"hello world` remains `"hello world`
+   *
+   * @param value literal property value to unquote
+   * @return the value without one surrounding quote pair, or the unchanged value if no pair exists
+   */
   private def stripSurroundingDoubleQuotes(value: String): String = {
     val hasSurroundingDoubleQuotes = value.length > 1 && value.head == '"' && value.last == '"'
     if (hasSurroundingDoubleQuotes)

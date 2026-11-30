@@ -224,8 +224,43 @@ This contract applies to `runIDE`, tests, indexing, and generated IDEA configura
 .withExtraOption("-Dlocation=C:\\work\\plugin") // property value: C:\work\plugin
 ```
 
-These examples use Scala string escaping. The plugin handles IntelliJ run-configuration quoting, XML encoding,
-and Java argument-file encoding; do not pre-escape values for those formats.
+These examples use Scala string escaping. The plugin handles IntelliJ run-configuration quoting,
+XML encoding, and Java argument-file encoding; do not pre-escape values for those formats.
+SDK `.vmoptions` files use one argument per line, preserving quotes and spaces within the line;
+blank lines and comments are ignored. They are never split as command-line text.
+See [input sources and their readers](docs/jvm-arguments.md#input-sources-and-decoding) for SDK
+metadata, build settings and the distinction from output serialization formats.
+
+When upgrading, remove manually added grouping quotes unless the JVM property should actually
+contain those quotes, then rerun `createIDEARunConfiguration` to regenerate Application and JUnit
+configurations. See the [JVM argument reference](docs/jvm-arguments.md) for input conventions,
+serialization details and migration examples.
+
+#### JVM argument formats
+
+Generated configurations use two formats. These examples show serializer output without Scala
+string or XML escaping:
+
+- **IntelliJ run-configuration parameter text** supplies the `VM_PARAMETERS` option in
+  `.idea/runConfigurations/*.xml`, parsed by `ParametersListUtil` after XML decoding.
+  For the literal argument `-Dflag=true`, the serializer emits `-Dflag=true`.
+- **Java argument-file syntax** supplies the generated JUnit argument file, parsed by the Java launcher.
+  For the same literal argument, the serializer emits `"-Dflag=true"`.
+
+JUnit uses both: IDEA parses its VM parameters and Java reads the referenced argument file.
+`runIDE`, indexing and sbt test options pass literal argument sequences to process or sbt APIs.
+See the [format comparison and worked examples](docs/jvm-arguments.md#output-serialization-formats) for escaping
+rules and the separate XML and Java-properties layers.
+
+#### sbt argument-file compatibility
+
+Use **sbt 1.12.5 or later**, preferably the latest stable sbt 1.x. When sbt selects its automatic
+argument-file path (for example, for long commands), older versions fail to preserve literal double
+quotes. Ordinary spaces alone are handled correctly and are not the same failure.
+
+The [compatibility audit](docs/jvm-arguments.md#sbt-argument-file-compatibility) lists the affected
+releases, upstream fix and consumer probes. Upgrading addresses that sbt bug; the plugin's own
+serialization fixes remain necessary.
 
 By default, the development IDE loads the optional `idea.properties` file in its selected config
 directory. Tests and indexing use their own config directories with the same policy. See

@@ -5,6 +5,8 @@ import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Properties;
+import java.util.List;
+import java.lang.management.ManagementFactory;
 
 /** Compiled against the target SDK and run in a fresh JVM: the real provider creates the directory. */
 public final class WelcomeProjectProbe extends WelcomeScreenProjectProvider {
@@ -21,6 +23,12 @@ public final class WelcomeProjectProbe extends WelcomeScreenProjectProvider {
         PathManager.loadProperties();
         Path project = new WelcomeProjectProbe().getWelcomeScreenProjectPathForInternalUsage();
         Properties observed = new Properties();
+        for (String name : System.getProperties().stringPropertyNames()) {
+            if (name.startsWith("probe.")) observed.setProperty(name, System.getProperty(name));
+        }
+        List<String> input = ManagementFactory.getRuntimeMXBean().getInputArguments();
+        observed.setProperty("jvm.count", Integer.toString(input.size()));
+        for (int i = 0; i < input.size(); i++) observed.setProperty("jvm." + i, input.get(i));
         observed.setProperty("project", project.toString());
         observed.setProperty("resolved.config", PathManager.getConfigPath());
         observed.setProperty("idea.properties.file", System.getProperty("idea.properties.file", "<absent>"));

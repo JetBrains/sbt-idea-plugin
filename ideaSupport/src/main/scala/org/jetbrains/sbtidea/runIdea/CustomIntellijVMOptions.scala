@@ -10,6 +10,9 @@ import org.jetbrains.sbtidea.runIdea.CustomIntellijVMOptions.DebugInfo
  * The construction of the final VM options list (passed to the dev IDE process or in tests) is done in:
  * [[org.jetbrains.sbtidea.runIdea.IntellijVMOptionsBuilder]]
  *
+ * See the [[https://github.com/JetBrains/sbt-idea-plugin/blob/master/docs/jvm-arguments.md JVM argument reference]]
+ * for input conventions, launcher formats and migration examples.
+ *
  * @param xmx          if set, it will override the default value of -Xmx
  * @param xms          if set, it will override the default value of -Xms
  * @param debugInfo    if set, a debug agent will be attached to the IDE process with given parameters

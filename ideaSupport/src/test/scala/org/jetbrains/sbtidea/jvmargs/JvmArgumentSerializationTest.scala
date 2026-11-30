@@ -55,7 +55,8 @@ class JvmArgumentSerializationTest extends AnyFunSuite with Matchers with TmpDir
     val arguments = properties ++ Seq("-cp", classes.toString, classOf[JvmArgumentProbe].getName, output.toString) ++
       applicationArguments
     val argfile = root.resolve("arguments.txt")
-    Files.write(argfile, JvmArgumentSerialization.javaArgumentFileArguments(ParsedJvmArgument.literals(arguments)).getBytes(UTF_8))
+    Files.write(argfile,
+      JvmArgumentSerialization.javaArgumentFileArguments(ParsedJvmArgument.literals(arguments)).getBytes(UTF_8))
     val javaExecutable = Paths.get(System.getProperty("java.home"), "bin", if (java.io.File.separatorChar == '\\') "java.exe" else "java")
     val process = new ProcessBuilder(javaExecutable.toString, "@" + argfile).inheritIO().start()
     process.waitFor() shouldBe 0
@@ -73,5 +74,6 @@ class JvmArgumentSerializationTest extends AnyFunSuite with Matchers with TmpDir
   }
 
   private def intellijRunConfigurationArgument(value: String): String =
-    JvmArgumentSerialization.intellijRunConfigurationArgument(ParsedJvmArgument.literal(value)).textFor(JvmArgumentSerializationFormat.IntellijRunConfiguration)
+    JvmArgumentSerialization.intellijRunConfigurationArgument(ParsedJvmArgument.literal(value))
+      .textFor(JvmArgumentSerializationFormat.IntellijRunConfiguration)
 }

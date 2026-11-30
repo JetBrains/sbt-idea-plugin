@@ -70,3 +70,5 @@ does not establish where IDEA creates welcome projects. This default does not es
 filesystem sandbox for plugins or user actions.
 
 Related issue: [SCL-26534](https://youtrack.jetbrains.com/issue/SCL-26534).
+
+Related serialization contract: [ADR 0006](0006-serialize-literal-jvm-arguments-at-launch-boundaries.md).

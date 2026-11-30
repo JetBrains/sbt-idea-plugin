@@ -2,12 +2,16 @@ package org.jetbrains.sbtidea.jvmargs
 
 /**
  * Target-specific serialization of literal JVM arguments.
- * XML is a separate outer layer, applied only after IntelliJ run-configuration parameter text has been assembled.
+ * XML is a separate outer layer, applied after assembling IntelliJ run-configuration parameter text.
+ * See the [[https://github.com/JetBrains/sbt-idea-plugin/blob/master/docs/jvm-arguments.md JVM argument reference]]
+ * for format rules, consumers and worked examples.
  */
 private[sbtidea] object JvmArgumentSerialization {
   /**
-   * Encodes one argument for IDEA's ParametersListUtil parser. Trailing backslashes are moved
-   * outside grouping quotes so they cannot escape the closing quote.
+   * Encodes one argument for the `VM_PARAMETERS` option in IntelliJ run-configuration XML.
+   * IntelliJ's `ParametersListUtil` parses the text after XML decoding. Trailing backslashes are
+   * moved outside grouping quotes so they cannot escape the closing quote.
+   * For example, literal `-Dmessage=hello world` becomes `"-Dmessage=hello world"`.
    */
   def intellijRunConfigurationArgument(argument: ParsedJvmArgument): UnparsedJvmArgument = {
     val escaped = argument.value.replace("\"", "\\\"")
@@ -22,9 +26,13 @@ private[sbtidea] object JvmArgumentSerialization {
   }
 
   def intellijRunConfigurationArguments(arguments: Seq[ParsedJvmArgument]): String =
-    arguments.map(intellijRunConfigurationArgument).map(_.textFor(JvmArgumentSerializationFormat.IntellijRunConfiguration)).mkString(" ")
+    arguments.map(intellijRunConfigurationArgument)
+      .map(_.textFor(JvmArgumentSerializationFormat.IntellijRunConfiguration)).mkString(" ")
 
-  /** Encodes one argument using the Java launcher's argument-file grammar, not IDEA's grammar. */
+  /**
+   * Encodes one argument using the Java launcher's argument-file grammar.
+   * For example, literal `-Dpath=C:\work\` becomes `"-Dpath=C:\\work\\"`.
+   */
   def javaArgumentFileArgument(argument: ParsedJvmArgument): UnparsedJvmArgument = {
     val escaped = argument.value.flatMap {
       case '\\' => "\\\\"
@@ -42,7 +50,10 @@ private[sbtidea] object JvmArgumentSerialization {
     arguments.map(javaArgumentFileArgument).map(_.textFor(JvmArgumentSerializationFormat.JavaArgumentFile))
       .mkString("", System.lineSeparator(), System.lineSeparator())
 
-  /** XML 1.0 attribute encoding, preserving whitespace that an XML parser would otherwise normalize. */
+  /**
+   * Encodes an XML 1.0 attribute, preserving whitespace that an XML parser would otherwise normalize.
+   * For example, `a&amp;b` becomes `a&amp;amp;b`.
+   */
   def xmlAttribute(value: String): String = {
     val result = new java.lang.StringBuilder
     var index = 0

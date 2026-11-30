@@ -62,3 +62,5 @@ to [IJPL-37142](https://youtrack.jetbrains.com/issue/IJPL-37142). No selector di
 The split-client properties handoff is preserved. Generated IDEA configurations must be regenerated.
 
 Related issue: [SCL-25595](https://youtrack.jetbrains.com/issue/SCL-25595).
+
+Related serialization contract: [ADR 0006](0006-serialize-literal-jvm-arguments-at-launch-boundaries.md).
