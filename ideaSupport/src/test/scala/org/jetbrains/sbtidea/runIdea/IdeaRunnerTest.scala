@@ -2,6 +2,7 @@ package org.jetbrains.sbtidea.runIdea
 
 import org.jetbrains.sbtidea.IntellijTestRuntimeDirectories.RuntimeDirectories
 import org.jetbrains.sbtidea.download.jbr.JbrInstaller
+import org.jetbrains.sbtidea.jvmargs.ParsedJvmArgument
 import org.jetbrains.sbtidea.productInfo.ProductInfoExtraDataProvider
 import org.jetbrains.sbtidea.{CapturingLogger, IntelliJPlatform, IntellijTestRuntimeDirectories, PluginLogger, RuntimePurpose, TmpDirUtils}
 import org.scalatest.funsuite.AnyFunSuite
@@ -29,15 +30,16 @@ class IdeaRunnerTest extends AnyFunSuite with Matchers with TmpDirUtils {
 
     val output = CapturingLogger.captureLog {
       val launch = runner.prepareLaunch()
-      launch.jvmOptions.take(3) shouldBe Seq(
+      val jvmOptions = ParsedJvmArgument.values(launch.jvmOptions)
+      jvmOptions.take(3) shouldBe Seq(
         "-cp", provider.bootJars.mkString(File.pathSeparator), IntellijVMOptionsBuilder.PathClassLoaderOption)
-      launch.jvmOptions.filter(IntellijTestRuntimeDirectories.isIntellijDirectoryOption) shouldBe directories.jvmOptions
-      launch.jvmOptions should contain("-Dretained=value with spaces")
-      launch.jvmOptions should contain(s"-Didea.properties.file=${directories.config.resolve("idea.properties")}")
-      launch.jvmOptions should contain(s"-Didea.project.path=${directories.config.resolve("projects")}")
-      launch.jvmOptions.exists(_.matches("-Didea.paths.selector=SbtIdeaPlugin-[0-9a-f]{16}")) shouldBe true
-      launch.jvmOptions should not contain "-Didea.paths.selector=IntelliJIdea2024.3"
-      launch.jvmOptions should not contain ""
+      jvmOptions.filter(IntellijTestRuntimeDirectories.isIntellijDirectoryOption) shouldBe directories.jvmOptions
+      jvmOptions should contain("-Dretained=value with spaces")
+      jvmOptions should contain(s"-Didea.properties.file=${directories.config.resolve("idea.properties")}")
+      jvmOptions should contain(s"-Didea.project.path=${directories.config.resolve("projects")}")
+      jvmOptions.exists(_.matches("-Didea.paths.selector=SbtIdeaPlugin-[0-9a-f]{16}")) shouldBe true
+      jvmOptions should not contain "-Didea.paths.selector=IntelliJIdea2024.3"
+      jvmOptions should not contain ""
       launch.mainClass shouldBe "com.intellij.idea.Main"
       launch.programArguments shouldBe applicationArguments
       launch.arguments.takeRight(applicationArguments.size + 1) shouldBe
@@ -106,7 +108,7 @@ class IdeaRunnerTest extends AnyFunSuite with Matchers with TmpDirUtils {
       vmOptionsBuilder(root, provider), blocking = true, discardOutput = false) {
       override private[runIdea] def prepareLaunch(): IdeaRunner.PreparedLaunch = {
         preparations += 1
-        IdeaRunner.PreparedLaunch("-Didea.system.path=stale" +: options, source.toString,
+        IdeaRunner.PreparedLaunch(ParsedJvmArgument.literals("-Didea.system.path=stale" +: options), source.toString,
           observed.toString +: applicationArguments)
       }
 

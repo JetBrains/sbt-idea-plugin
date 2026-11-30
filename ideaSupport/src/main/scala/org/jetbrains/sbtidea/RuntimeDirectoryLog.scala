@@ -1,5 +1,7 @@
 package org.jetbrains.sbtidea
 
+import org.jetbrains.sbtidea.jvmargs.ParsedJvmArgument
+
 /**
  * Reports launch options without resolving SDK metadata or touching runtime directories.
  */
@@ -23,11 +25,11 @@ private[sbtidea] object RuntimeDirectoryLog {
   def report(
     purpose: RuntimePurpose,
     project: String,
-    jvmOptions: Seq[String],
+    jvmOptions: Seq[ParsedJvmArgument],
     logger: PluginLogger,
   ): Unit = {
     // Like the Java launcher, the last property assignment wins.
-    val selected = jvmOptions.iterator.flatMap(parseDirectoryProperty).toMap
+    val selected = jvmOptions.iterator.map(_.value).flatMap(parseDirectoryProperty).toMap
 
     if (selected.nonEmpty) {
       logger.info(s"IntelliJ runtime (${purpose.displayName}, $project)")

@@ -1,8 +1,9 @@
 package org.jetbrains.sbtidea
 
+import org.jetbrains.sbtidea.jvmargs.ParsedJvmArgument
 import sbt.ForkOptions
 
-import java.nio.file.Path
+import java.nio.file.{Path, Paths}
 
 /**
  * Builds isolated IntelliJ Platform runtime directories for an individual forked test JVM.
@@ -36,8 +37,8 @@ final class IntellijTestRuntimeDirectories private (ideaHome: Path) {
   def applyTo(forkOptions: ForkOptions, runtimeId: String): ForkOptions = {
     val directories = forRuntimeId(runtimeId)
     val directoryOptions = directories.jvmOptions :+ s"-Didea.plugins.path=${pluginsDirectory(directories.config)}"
-    val previousOptions = forkOptions.runJVMOptions
-    val previousConfig = IntellijRuntimeProperties.pathValue(previousOptions, "idea.config.path")
+    val previousOptions = ParsedJvmArgument.literals(forkOptions.runJVMOptions)
+    val previousConfig = IntellijRuntimeProperties.unquotedValue(previousOptions, "idea.config.path").map(Paths.get(_))
     val previousDefaults = previousConfig
       .map(config => IntellijRuntimeProperties.defaults(config).toMap).getOrElse(Map.empty[String, String])
     val propertiesOptions = IntellijRuntimeProperties.defaults(directories.config).map { case (key, defaultValue) =>

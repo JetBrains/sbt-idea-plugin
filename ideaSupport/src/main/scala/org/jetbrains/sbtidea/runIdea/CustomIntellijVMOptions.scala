@@ -13,9 +13,12 @@ import org.jetbrains.sbtidea.runIdea.CustomIntellijVMOptions.DebugInfo
  * @param xmx          if set, it will override the default value of -Xmx
  * @param xms          if set, it will override the default value of -Xms
  * @param debugInfo    if set, a debug agent will be attached to the IDE process with given parameters
- * @param extraOptions these options will be appended to the list of VM standard options
- *                     (from the idea.vmoptions file or those added inside [[IntellijVMOptionsBuilder]])<br>
- *                     Note `extraOptions` don't replace any existing options, they are simply appended
+ * @param extraOptions literal JVM arguments appended after the standard options. Each entry is one
+ *                     argument: spaces and quotes are data, not command-line grouping syntax.
+ *                     For example, `"-Dmessage=hello world"` needs no grouping quotes;
+ *                     `"-Dmessage=\"hello world\""` includes literal quotes in the property value.
+ *                     These are Scala string literals; backslash escaping belongs to Scala.
+ *                     Entries are appended in order, preserving the JVM's override precedence.
  */
 case class CustomIntellijVMOptions(
   xmx: Option[Int] = None,
@@ -23,7 +26,20 @@ case class CustomIntellijVMOptions(
   debugInfo: Option[DebugInfo] = Some(DebugInfo.Default),
   extraOptions: Seq[String] = Nil
 ) {
+  /**
+   * Appends one literal JVM argument, preserving spaces and quotes.
+   *
+   * @param option one argument, for example `"-Dmessage=hello world"`; do not add grouping quotes
+   * @return a copy with the argument appended
+   */
   def withExtraOption(option: String): CustomIntellijVMOptions = withExtraOptions(Seq(option))
+
+  /**
+   * Appends literal JVM arguments in order. Each string is one argument; quote characters remain data.
+   *
+   * @param options arguments to append, using Scala escaping only for characters in the string literals
+   * @return a copy with the arguments appended
+   */
   def withExtraOptions(options: Seq[String]): CustomIntellijVMOptions = copy(extraOptions = extraOptions ++ options)
 }
 

@@ -2,6 +2,7 @@ package org.jetbrains.sbtidea
 
 import org.jetbrains.sbtidea.download.*
 import org.jetbrains.sbtidea.instrumentation.ManipulateBytecode
+import org.jetbrains.sbtidea.jvmargs.ParsedJvmArgument
 import org.jetbrains.sbtidea.packaging.PackagingKeys.*
 import org.jetbrains.sbtidea.productInfo.{ProductInfoExtraDataProviderImpl, ProductInfoParser}
 import org.jetbrains.sbtidea.runtimeCleanup.{RuntimeCleanup, RuntimeMaintenance}
@@ -391,7 +392,8 @@ trait Init { this: Keys.type =>
     Test / fork := true,
     Test / forkOptions := {
       val options = (Test / forkOptions).dependsOn(prepareIntellijTestDirectories).value
-      RuntimeDirectoryLog.report(RuntimePurpose.Tests, name.value, options.runJVMOptions, new SbtPluginLogger(streams.value))
+      RuntimeDirectoryLog.report(RuntimePurpose.Tests, name.value, ParsedJvmArgument.literals(options.runJVMOptions),
+        new SbtPluginLogger(streams.value))
       options
     },
 
@@ -400,12 +402,11 @@ trait Init { this: Keys.type =>
     Test / javaOptions ++= {
       val intellijVMOptionsBuilder = Keys.intellijTestVMOptionsBuilder.value
 
-      val testVmOptions = intellijVMOptionsBuilder.build(
+      val testVmOptions = intellijVMOptionsBuilder.buildArguments(
         vmOptions = (Test / customIntellijVMOptions).value,
         forTests = true,
-        quoteValues = false
       )
-      testVmOptions :+ s"-Dsbt.ivy.home=$ivyHomeDir"
+      ParsedJvmArgument.values(testVmOptions) :+ s"-Dsbt.ivy.home=$ivyHomeDir"
     }
   )
 }

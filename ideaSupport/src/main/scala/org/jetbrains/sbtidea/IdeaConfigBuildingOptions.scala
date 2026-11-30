@@ -29,7 +29,10 @@ object IdeaConfigBuildingOptions {
    *                                  suffix: " (FUS)"
    *                                  additional configuration name: "scalaCommunity (FUS)"
    *                                }}}
-   * @param extraVmOptions          additional vm options that will be appended on top of the default vm options
+   * @param extraVmOptions          literal JVM arguments appended after the default options. Each string is one
+   *                                argument; spaces and quotes are preserved. For example,
+   *                                `"-Dmessage=hello world"` needs no grouping quotes. Use Scala string
+   *                                escaping for literal quotes and backslashes, not command-line escaping.
    */
   case class AdditionalRunConfigData(
     configurationNameSuffix: String,

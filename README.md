@@ -213,6 +213,20 @@ customIntellijVMOptions := customIntellijVMOptions.value
   .withExtraOption("-Dnosplash=true")
 ```
 
+Each `extraOptions` entry (including `withExtraOption`, `withExtraOptions` and
+`AdditionalRunConfigData.extraVmOptions`) is **one literal JVM argument**. Spaces do not require
+command-line grouping quotes. Quote characters inside the string are part of the argument's value.
+This contract applies to `runIDE`, tests, indexing, and generated IDEA configurations.
+
+```scala
+.withExtraOption("-Dmessage=hello world")       // property value: hello world
+.withExtraOption("-Dmessage=\"hello world\"")   // property value includes the double quotes
+.withExtraOption("-Dlocation=C:\\work\\plugin") // property value: C:\work\plugin
+```
+
+These examples use Scala string escaping. The plugin handles IntelliJ run-configuration quoting, XML encoding,
+and Java argument-file encoding; do not pre-escape values for those formats.
+
 By default, the development IDE loads the optional `idea.properties` file in its selected config
 directory. Tests and indexing use their own config directories with the same policy. See
 [Custom properties isolation](#custom-properties-isolation) for locations and shared development mode.

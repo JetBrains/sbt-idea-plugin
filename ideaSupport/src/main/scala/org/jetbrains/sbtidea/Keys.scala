@@ -144,7 +144,9 @@ object Keys extends Defns with Init with Utils with Quirks {
     "Settings for patching plugin.xml")
 
   lazy val customIntellijVMOptions = settingKey[CustomIntellijVMOptions](
-    "Custom IntelliJ Platform JVM options used for running. The final list of all VM options is defined by IntellijVMOptionsBuilder")
+    "Custom IntelliJ Platform JVM options for runIDE and generated configurations. " +
+      "Each extraOptions string is one literal JVM argument; spaces and quotes are preserved. " +
+      "Do not add command-line grouping quotes. See CustomIntellijVMOptions.")
 
   private[sbtidea] lazy val intellijVMOptionsBuilder = taskKey[IntellijVMOptionsBuilder](
     "See org.jetbrains.sbtidea.runIdea.IntellijVMOptionsBuilder",

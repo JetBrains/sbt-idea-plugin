@@ -2,10 +2,11 @@ package org.jetbrains.sbtidea.runIdea
 
 import org.jetbrains.sbtidea.*
 import org.jetbrains.sbtidea.download.api.IdeInstallationContext
+import org.jetbrains.sbtidea.jvmargs.ParsedJvmArgument
 import org.jetbrains.sbtidea.productInfo.ProductInfoExtraDataProvider
 import org.jetbrains.sbtidea.runIdea.CustomIntellijVMOptions.DebugInfo
 
-import java.nio.file.Path
+import java.nio.file.{Path, Paths}
 import scala.collection.mutable
 
 /**
@@ -43,6 +44,12 @@ final case class IntellijVMOptionsBuilder(
 
   def withCustomSystemAndConfigDir(dirsPrefix: String): IntellijVMOptionsBuilder =
     copy(customSystemAndConfigDirPrefix = Some(dirsPrefix))
+
+  private[sbtidea] def buildArguments(
+    vmOptions: CustomIntellijVMOptions,
+    forTests: Boolean,
+  ): Seq[ParsedJvmArgument] =
+    ParsedJvmArgument.literals(build(vmOptions, forTests, quoteValues = false))
 
   def build(
     vmOptions: CustomIntellijVMOptions,
@@ -147,7 +154,8 @@ final case class IntellijVMOptionsBuilder(
     // Managed directory keys win over VM options. Legacy builders can still select config through extraOptions.
     val selectedDirectories = if (forTests) testRuntimeDirectories else devRuntimeDirectories
     val effectiveConfig = selectedDirectories.map(_.config).getOrElse {
-      IntellijRuntimeProperties.pathValue(options.extraOptions, "idea.config.path").getOrElse(configPath)
+      IntellijRuntimeProperties.unquotedValue(ParsedJvmArgument.literals(options.extraOptions), "idea.config.path")
+        .map(Paths.get(_)).getOrElse(configPath)
     }
     IntellijRuntimeProperties.defaults(effectiveConfig).foreach { case (key, value) =>
       extraOptions += s"-D$key=${qq(value)}"

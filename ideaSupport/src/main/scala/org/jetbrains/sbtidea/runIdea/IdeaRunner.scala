@@ -1,5 +1,6 @@
 package org.jetbrains.sbtidea.runIdea
 
+import org.jetbrains.sbtidea.jvmargs.ParsedJvmArgument
 import org.jetbrains.sbtidea.productInfo.ProductInfoExtraDataProvider
 import org.jetbrains.sbtidea.{PluginLogger, RuntimeDirectoryLog, RuntimePurpose}
 
@@ -27,13 +28,13 @@ class IdeaRunner(
       "-cp", productInfoExtraDataProvider.bootClasspathJars.mkString(File.pathSeparator),
       IntellijVMOptionsBuilder.PathClassLoaderOption,
     )
-    val configuredVmOptions = vmOptionsBuilder.build(
+    val configuredVmOptions = vmOptionsBuilder.buildArguments(
       vmOptions = vmOptions,
       forTests = false,
-      quoteValues = false,
-    ).filter(_.nonEmpty)
+    )
 
-    IdeaRunner.PreparedLaunch(classpathOptions ++ configuredVmOptions, IdeaRunner.IdeaMainClass, programArguments)
+    IdeaRunner.PreparedLaunch(ParsedJvmArgument.literals(classpathOptions) ++ configuredVmOptions,
+      IdeaRunner.IdeaMainClass, programArguments)
   }
 
   private[sbtidea] def runWithRuntimeLogging(
@@ -58,10 +59,10 @@ object IdeaRunner {
    * Keeps JVM options separate from application arguments until the command is assembled.
    */
   private[runIdea] final case class PreparedLaunch(
-    jvmOptions: Seq[String],
+    jvmOptions: Seq[ParsedJvmArgument],
     mainClass: String,
     programArguments: Seq[String],
   ) {
-    def arguments: Seq[String] = jvmOptions ++ Seq(mainClass) ++ programArguments
+    def arguments: Seq[String] = ParsedJvmArgument.values(jvmOptions) ++ Seq(mainClass) ++ programArguments
   }
 }
