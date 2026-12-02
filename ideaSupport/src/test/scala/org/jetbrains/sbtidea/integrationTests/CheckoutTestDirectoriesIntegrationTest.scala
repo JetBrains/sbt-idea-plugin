@@ -3,6 +3,7 @@ package org.jetbrains.sbtidea.integrationTests
 import org.jetbrains.sbtidea.CheckoutRuntimeDirectories
 import org.jetbrains.sbtidea.{CapturingLogger, runtimeCleanup}
 import org.jetbrains.sbtidea.download.jbr.JbrInstaller
+import org.jetbrains.sbtidea.productInfo.SplitModeTestSdk
 import org.jetbrains.sbtidea.testUtils.SbtProjectFilesUtils
 import org.jetbrains.sbtidea.testUtils.SbtProjectFilesUtils.{runProcess, runSbtProcess}
 import org.scalatest.matchers.should.Matchers
@@ -378,8 +379,9 @@ class CheckoutTestDirectoriesIntegrationTest extends SbtIdeaPluginIntegrationTes
 
       runSbtProcess(Seq("createIDEARunConfiguration"), project)
       val configs = project / ".idea" / "runConfigurations"
-      withClue(s"Development configuration ${configs / output} with options $options must use shared directories: ") {
-        IO.read(configs / output) should include((home / "runtime" / "system-shared").getAbsolutePath)
+      val applicationOutput = if (output == "root (split mode).xml") "root (backend).xml" else output
+      withClue(s"Development configuration ${configs / applicationOutput} with options $options must use shared directories: ") {
+        IO.read(configs / applicationOutput) should include((home / "runtime" / "system-shared").getAbsolutePath)
       }
       assertFileDoesNotExist(configs / "_template__of_JUnit.xml")
       assertFileDoesNotExist(configs / "junit_template_argfile.txt")
@@ -832,6 +834,7 @@ class CheckoutTestDirectoriesIntegrationTest extends SbtIdeaPluginIntegrationTes
   }
 
   private def prepareConsumer(home: File): File = {
+    SplitModeTestSdk.create(home / "sdk" / "243.22562.145", namespaced = true)
     IO.write(home / "sdk" / "243.22562.145" / "bin" / "probe.vmoptions",
       "-Dproduct.marker=retained\n-Didea.paths.selector=IntelliJIdea2024.3\n")
     IO.write(JbrInstaller.getJbrHome((home / "sdk" / "243.22562.145").toPath).resolve("release").toFile,
@@ -872,7 +875,7 @@ class CheckoutTestDirectoriesIntegrationTest extends SbtIdeaPluginIntegrationTes
     val configs = project / ".idea" / "runConfigurations"
     withClue(s"Generated configurations in $configs must match the requested development and test launches: ") {
       configs.listFiles().iterator.map(_.getName).filter(_.endsWith(".xml")).toSet shouldBe
-        Set("root.xml", "root (split mode).xml", "_template__of_JUnit.xml")
+        Set("root.xml", "root (split mode).xml", "root (backend).xml", "root (frontend).xml", "_template__of_JUnit.xml")
     }
     val argfile = configs / "junit_template_argfile.txt"
     val lines = IO.readLines(argfile)

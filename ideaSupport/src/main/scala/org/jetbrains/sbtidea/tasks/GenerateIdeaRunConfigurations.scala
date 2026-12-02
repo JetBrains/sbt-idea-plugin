@@ -35,6 +35,10 @@ object GenerateIdeaRunConfigurations extends SbtIdeaTask[Unit] {
             intellijDevClientSystemDir.value.toPath.resolve("log"),
           ))
         } else Def.task { None }
+      val clientPlugins: Def.Initialize[Task[Seq[File]]] =
+        if (options.generateRunConfigForSplitMode) Def.task {
+          intellijPluginJars.?.all(ScopeFilter(inDependencies(ThisProject))).value.flatten.flatten.map(_.pluginRoot).distinct
+        } else Def.task { Seq.empty }
       val tests: Def.Initialize[Task[Option[JUnitInputs]]] =
         if (options.generateJUnitTemplate) Def.task { Some(junitInputs.value) }
         else Def.task { None }
@@ -69,6 +73,7 @@ object GenerateIdeaRunConfigurations extends SbtIdeaTask[Unit] {
           intellijVMOptionsBuilder = runBuilder.value,
           testIntellijVMOptionsBuilder = testInputs.map(_.vmOptionsBuilder),
           clientRuntimeDirectories = clientDirectories.value,
+          clientPluginRoots = clientPlugins.value,
 
           productInfoExtraDataProvider = productInfoExtraDataProvider.value,
           options = config,

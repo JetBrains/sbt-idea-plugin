@@ -11,6 +11,7 @@ alongside the code. Use them for consequential decisions, not every code change.
 - [ADR 0004: Derive custom properties defaults from the selected runtime config](0004-isolate-runtime-custom-properties.md) — Accepted; implemented
 - [ADR 0005: Scope IDEA welcome projects to the selected runtime config](0005-scope-idea-welcome-projects-to-runtime-config.md) — Accepted; implemented
 - [ADR 0006: Serialize literal JVM arguments at launch boundaries](0006-serialize-literal-jvm-arguments-at-launch-boundaries.md) — Accepted; implemented
+- [ADR 0007: Generate compound split-mode launches](0007-generate-compound-split-mode-launches.md) — Accepted; implemented
 
 ## Conventions
 

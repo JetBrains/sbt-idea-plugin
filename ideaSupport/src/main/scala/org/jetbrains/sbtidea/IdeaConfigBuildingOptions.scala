@@ -8,6 +8,7 @@ import scala.annotation.nowarn
 case class IdeaConfigBuildingOptions(
   generateDefaultRunConfig: Boolean = true,
   additionalRunConfigs: Seq[AdditionalRunConfigData] = Seq.empty,
+  // Generates backend/frontend Applications and a Compound configuration for local split-mode debugging.
   generateRunConfigForSplitMode: Boolean = false,
   generateJUnitTemplate: Boolean = true,
   programParams: String = "",
@@ -15,7 +16,9 @@ case class IdeaConfigBuildingOptions(
   ideaTestEnv: Map[String, String] = Map.empty,
   testModuleName: String = "",
   workingDir: String = "$PROJECT_DIR$/",
-  testSearchScope: String = "moduleWithDependencies"
+  testSearchScope: String = "moduleWithDependencies",
+  // Client/host communication port; IDEA selects debugger ports independently.
+  splitModePort: Int = 5990
 )
 
 object IdeaConfigBuildingOptions {

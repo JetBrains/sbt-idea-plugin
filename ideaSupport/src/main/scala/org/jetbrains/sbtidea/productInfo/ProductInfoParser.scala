@@ -25,7 +25,16 @@ object ProductInfoParser {
     productInfo.toJson(productInfoFormat).prettyPrint
 
   private implicit def productInfoFormat: RootJsonFormat[ProductInfo] = jsonFormat8(ProductInfo)
-  private implicit def launchFormat: JsonFormat[Launch] = jsonFormat8(Launch)
+  private implicit def customCommandFormat: JsonFormat[CustomCommandLaunchData] = jsonFormat5(CustomCommandLaunchData)
+  private implicit def launchFormat: RootJsonFormat[Launch] = new RootJsonFormat[Launch] {
+    private val format = jsonFormat9(Launch)
+    override def read(json: JsValue): Launch = {
+      // Older SDKs omit customCommands entirely.
+      val fields = Map("customCommands" -> JsArray()) ++ json.asJsObject.fields
+      format.read(JsObject(fields))
+    }
+    override def write(launch: Launch): JsValue = format.write(launch)
+  }
   private implicit def layoutItemFormat: RootJsonFormat[LayoutItem] = jsonFormat3(LayoutItem)
 
   private implicit def layoutItemKindFormat: JsonFormat[LayoutItemKind] = new JsonFormat[LayoutItemKind] {

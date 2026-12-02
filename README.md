@@ -738,6 +738,39 @@ The test summary reflects the final fork options, including `Test / javaOptions`
 Direct IDEA launches use the generated configurations and do not execute sbt's logging hooks.
 Inspecting directory keys does not print a launch summary.
 
+#### Split-mode run configurations
+
+Enable split-mode development launches in `ideaConfigOptions`:
+
+```scala
+ideaConfigOptions := ideaConfigOptions.value.copy(
+  generateRunConfigForSplitMode = true,
+  splitModePort = 5990,
+)
+```
+
+For SDKs supporting standalone `tcp-direct` connections, `createIDEARunConfiguration` (also run
+during sbt refresh) generates three configurations per project:
+
+- `<project> (backend)`: an Application running `com.intellij.idea.Main` in `serverMode`.
+- `<project> (frontend)`: an Application running the SDK's embedded JetBrains Client.
+- `<project> (split mode)`: a Compound configuration starting both Applications.
+
+Run the Compound to launch both processes, or Debug it to debug both with separate debugger sessions.
+To debug only the client, Run the backend configuration, then Debug the frontend configuration.
+
+The host listens on `127.0.0.1` with join tokens disabled. The client connects with a
+`tcp-direct://` link carrying the SDK and bundled JBR build metadata; packaged clients do not accept
+the `debug://` links of IDEA's source-build configurations. `splitModePort` (1–65535, default 5990)
+is the client/host connection port; use a different one for concurrent sessions. IDEA manages
+each debugger's port.
+
+The embedded `splitMode` Application is kept for SDKs without the direct-connection handler, with
+an informational message, and for SDKs whose standalone frontend can't be resolved (for example,
+platforms without a known frontend product), with a warning. Backend/frontend configurations
+generated for an earlier SDK are then removed. A bundled JBR is required; if it is unavailable,
+generation reports a warning and leaves existing split configurations intact.
+
 #### Existing data, markers, and cleanup
 
 Development configs start fresh by default. Existing untracked runtime data, including the earlier

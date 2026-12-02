@@ -101,6 +101,20 @@ case class Launch(
   startupWmClass: Option[String],
   bootClassPathJarNames: Seq[String],
   additionalJvmArguments: Seq[String],
+  customCommands: Seq[CustomCommandLaunchData] = Seq.empty,
+)
+
+/**
+ * Command-specific launch overrides published in product-info.json, including the embedded thinClient.
+ * See the corresponding IntelliJ Platform Gradle Plugin model:
+ * https://github.com/JetBrains/intellij-platform-gradle-plugin/blob/81a57ddc2d2df6c9fdd987d9bfb1e8eaf9e1f63a/src/main/kotlin/org/jetbrains/intellij/platform/gradle/models/ProductInfo.kt#L94-L114
+ */
+case class CustomCommandLaunchData(
+  commands: Seq[String],
+  mainClass: Option[String] = None,
+  bootClassPathJarNames: Option[Seq[String]] = None,
+  additionalJvmArguments: Option[Seq[String]] = None,
+  vmOptionsFilePath: Option[String] = None,
 )
 
 sealed trait OS

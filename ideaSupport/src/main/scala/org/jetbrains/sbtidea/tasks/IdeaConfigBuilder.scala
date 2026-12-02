@@ -43,6 +43,7 @@ class IdeaConfigBuilder(
   options: IdeaConfigBuildingOptions,
   testIntellijVMOptionsBuilder: Option[IntellijVMOptionsBuilder] = None,
   clientRuntimeDirectories: Option[RuntimeDirectories] = None,
+  clientPluginRoots: Seq[File] = Nil,
 ) {
   private def xml(value: String): String = JvmArgumentSerialization.xmlAttribute(value)
 
@@ -74,10 +75,12 @@ class IdeaConfigBuilder(
     }
 
     if (options.generateRunConfigForSplitMode) {
-      val configurationName = artifactName + " (split mode)"
-      buildSplitModeRunConfigurationXml(configurationName) match {
-        case Right(content) =>
-          writeToFile(runConfigDir / s"$configurationName.xml", content)
+      buildSplitModeRunConfigurations() match {
+        case Right(configurations) =>
+          configurations.foreach { case (name, content) => writeToFile(runConfigDir / s"$name.xml", content) }
+          // The embedded launch replaces standalone Applications generated earlier for another SDK.
+          val generated = configurations.map(_._1).toSet
+          Seq(splitBackendName, splitFrontendName).filterNot(generated).foreach(name => IO.delete(runConfigDir / s"$name.xml"))
         case Left(error) =>
           log.warn(s"Can't generate run configuration for split mode: $error")
       }
@@ -87,54 +90,142 @@ class IdeaConfigBuilder(
       writeToFile(runConfigDir / "_template__of_JUnit.xml", buildJUnitTemplate)
   }
 
-  // NOTE: most client-specific parameters are hardcoded
-  // (like client debug port and client properties location)
-  // We might consider parametrizing them once this configuration generation is +- stable
-  private def buildSplitModeRunConfigurationXml(configurationName: String): Either[String, String] = {
-    val programParams = s"${options.programParams} splitMode"
+  private def splitBackendName: String = artifactName + " (backend)"
+  private def splitFrontendName: String = artifactName + " (frontend)"
+  private def splitCompoundName: String = artifactName + " (split mode)"
 
+  private def buildSplitModeRunConfigurations(): Either[String, Seq[(String, String)]] = {
+    if (options.splitModePort < 1 || options.splitModePort > 65535)
+      return Left(s"splitModePort must be between 1 and 65535: ${options.splitModePort}")
     val bundledJre = IntellijAwareRunner.getBundledJRE(intellijBaseDir.toPath).getOrElse {
       return Left(s"Can't detect bundled JRE path in $intellijBaseDir required for IDE client")
     }
+    val (clientPropertiesFile, clientDirectories) = writeClientProperties()
 
-    // NOTE: writing client properties to the run configuration directory just for simplicity,
-    // to keep related configurations close to each other
-    val ideClientPropertiesFile = runConfigDir / "idea_client.properties"
-    val envVars = options.ideaRunEnv ++ Map(
-      "JETBRAINS_CLIENT_JDK" -> s"${bundledJre.root}",
-      "JETBRAINS_CLIENT_PROPERTIES" -> s"$ideClientPropertiesFile"
+    // The embedded launch needs only the bundled JBR and client properties, so keep it whenever the
+    // standalone frontend is unavailable, including platforms whose frontend can't be resolved.
+    val frontend = ProductInfoExtraDataProvider.frontendLaunch(
+      intellijBaseDir, intellijVMOptionsBuilder.platform, productInfoExtraDataProvider.launchData) match {
+      case Right(launch) if launch.supportsDirectConnection => Some(launch)
+      case Right(_) =>
+        log.info("The SDK has no standalone tcp-direct client connection handler; retaining the embedded split-mode launch")
+        None
+      case Left(error) =>
+        log.warn(s"Can't use a standalone split-mode frontend; retaining the embedded split-mode launch: $error")
+        None
+    }
+    Right(frontend match {
+      case Some(launch) => buildStandaloneSplitModeRunConfigurations(launch, clientPropertiesFile, clientDirectories)
+      case None => Seq(splitCompoundName -> buildEmbeddedSplitModeRunConfiguration(bundledJre.root.toString, clientPropertiesFile))
+    })
+  }
+
+  /** The host spawns the client itself; IDEA debugs only the host directly. */
+  private def buildEmbeddedSplitModeRunConfiguration(clientJdk: String, clientPropertiesFile: File): String =
+    buildRunConfigurationXML(
+      configurationName = splitCompoundName,
+      // A VM option can't be passed to the client in its properties file. The host starts the client with a debug
+      // agent when this registry value is set, and a host system property sets the registry value (see `RegistryValue`).
+      vmOptions = runIntellijVMOptions.withExtraOption("-Drdct.embedded.client.debug.port=7777"),
+      programParams = s"${options.programParams} splitMode",
+      envVars = options.ideaRunEnv ++ Map(
+        "JETBRAINS_CLIENT_JDK" -> clientJdk,
+        "JETBRAINS_CLIENT_PROPERTIES" -> clientPropertiesFile.toString,
+      ),
     )
 
-    // The IDE passes the file to the client as `-Didea.properties.file`, so it must be a properties file,
-    // not a list of VM options: each key becomes a system property of the client (see `PathManager.loadProperties`)
-    val clientSystemPath = clientRuntimeDirectories.map(_.system.toFile).getOrElse(dataDir / "system_client")
-    val clientConfigPath = clientRuntimeDirectories.map(_.config.toFile).getOrElse(dataDir / "config_client")
-    val clientLogPath    = clientSystemPath / "log"
-    val baseClientProperties = Seq(
-      "idea.system.path" -> clientSystemPath.toString,
-      "idea.config.path" -> clientConfigPath.toString,
-      "idea.log.path"    -> clientLogPath.toString,
-      // the client needs the plugin as well, otherwise none of its modules can be loaded on the frontend
-      "plugin.path"      -> intellijVMOptionsBuilder.pluginPath.toString,
+  private def buildStandaloneSplitModeRunConfigurations(
+    frontend: ProductInfoExtraDataProvider.FrontendLaunchData,
+    clientPropertiesFile: File,
+    clientDirectories: RuntimeDirectories,
+  ): Seq[(String, String)] = {
+    // Pausing either process at a breakpoint must not time out the client/host connection, as in Gradle:
+    // https://github.com/JetBrains/intellij-platform-gradle-plugin/blob/81a57ddc2d2df6c9fdd987d9bfb1e8eaf9e1f63a/src/main/kotlin/org/jetbrains/intellij/platform/gradle/tasks/RunIdeTask.kt#L638-L645
+    val sharedEnvironment = Map("CWM_NO_TIMEOUTS" -> "1")
+    // A backend restart (e.g. on the first client join) would otherwise relaunch through the SDK's native launcher,
+    // dropping this configuration's VM options and debugger. Exit instead, so the user can rerun it, as Gradle does:
+    // https://github.com/JetBrains/intellij-platform-gradle-plugin/commit/fdf64f3710bd7b47d2f49ffc4a53dc285116e57a
+    val backendEnvironment = sharedEnvironment + ("IDEA_RESTART_VIA_EXIT_CODE" -> "88")
+
+    val backend = buildRunConfigurationXML(
+      configurationName = splitBackendName,
+      vmOptions = runIntellijVMOptions.withExtraOption(s"-Didea.required.plugins.id=$backendRequiredPlugins"),
+      // The command and its connection flags must precede application arguments (e.g. a project path).
+      programParams = s"serverMode -l 127.0.0.1 -p ${options.splitModePort} --no-join-token ${options.programParams}".trim,
+      envVars = backendEnvironment ++ options.ideaRunEnv,
     )
-    val welcomeProjectProperties =
-      IntellijRuntimeProperties.welcomeProjectDefaults(intellijVMOptionsBuilder.platform, clientConfigPath.toPath)
-    val clientProperties = baseClientProperties ++ welcomeProjectProperties
-    val clientPropertiesContent = buildClientProperties(clientProperties *)
-    writeToFile(ideClientPropertiesFile, clientPropertiesContent)
-
-    // A VM option can't be passed to the client in the properties file.
-    // The IDE starts the client with a debug agent when the registry value is set,
-    // and a registry value can be set by a system property of the IDE (see `RegistryValue`)
-    val clientDebugPort = 7777
-    val vmOptions = runIntellijVMOptions.withExtraOption(s"-Drdct.embedded.client.debug.port=$clientDebugPort")
-
-    Right(buildRunConfigurationXML(
-      configurationName = configurationName,
-      vmOptions = vmOptions,
-      programParams = programParams,
-      envVars = envVars
+    // Frontend defaults replace builder host defaults but precede consumer options, which may still override them.
+    // Identity and directory options follow consumer options: shared host values must not select the backend's.
+    val frontendOptions = runIntellijVMOptions.copy(
+      extraOptions = frontend.defaultVmOptions ++ runIntellijVMOptions.extraOptions,
+    ).withExtraOptions(frontend.identityVmOptions ++ Seq(
+      s"-Didea.properties.file=$clientPropertiesFile",
+      s"-Didea.plugins.path=${clientDirectories.config.resolve("plugins")}",
+      s"-Dplugin.path=$clientPluginPath",
     ))
+    val frontendConfig = buildRunConfigurationXML(
+      configurationName = splitFrontendName,
+      vmOptions = frontendOptions,
+      programParams = s"thinClient ${frontend.connectionUrl(options.splitModePort)}",
+      envVars = sharedEnvironment ++ options.ideaRunEnv,
+      vmOptionsBuilder = intellijVMOptionsBuilder.copy(productInfoExtraDataProvider = frontend.vmOptionsProvider)
+        .withRuntimeDirectories(clientDirectories),
+      bootClasspath = frontend.classpath,
+      mainClass = frontend.mainClass,
+      includeJpsLog = false,
+    )
+    val compound = s"""<component name="ProjectRunConfigurationManager">
+       |  <configuration default="false" name="${xml(splitCompoundName)}" type="CompoundRunConfigurationType">
+       |    <toRun name="${xml(splitBackendName)}" type="Application" />
+       |    <toRun name="${xml(splitFrontendName)}" type="Application" />
+       |    <method v="2" />
+       |  </configuration>
+       |</component>""".stripMargin
+
+    Seq(splitBackendName -> backend, splitFrontendName -> frontendConfig, splitCompoundName -> compound)
+  }
+
+  private def customArguments: Seq[ParsedJvmArgument] = ParsedJvmArgument.literals(runIntellijVMOptions.extraOptions)
+
+  /** The backend hosts remote development, in addition to plugins the consumer already requires. */
+  private def backendRequiredPlugins: String =
+    (IntellijRuntimeProperties.value(customArguments, "idea.required.plugins.id")
+      .toSeq.flatMap(_.split(",")) :+ "com.jetbrains.remoteDevelopment")
+      .filter(_.nonEmpty).distinct.mkString(",")
+
+  /**
+   * Writes the client directories as a properties file, referenced by both the standalone and embedded launches.
+   * Each key becomes a client system property (see `PathManager.loadProperties`), unless set as a VM option.
+   * Existing client customizations may still reference this file.
+   */
+  private def writeClientProperties(): (File, RuntimeDirectories) = {
+    val propertiesFile = runConfigDir / "idea_client.properties"
+    val system = clientRuntimeDirectories.map(_.system.toFile).getOrElse(dataDir / "system_client")
+    val config = clientRuntimeDirectories.map(_.config.toFile).getOrElse(dataDir / "config_client")
+    val logs = clientRuntimeDirectories.map(_.log.toFile).getOrElse(system / "log")
+
+    val properties = Seq(
+      "idea.system.path" -> system.toString,
+      "idea.config.path" -> config.toString,
+      "idea.log.path" -> logs.toString,
+      "idea.plugins.path" -> (config / "plugins").toString,
+      "plugin.path" -> clientPluginPath,
+    ) ++ IntellijRuntimeProperties.welcomeProjectDefaults(intellijVMOptionsBuilder.platform, config.toPath)
+    writeToFile(propertiesFile, buildClientProperties(properties *))
+    (propertiesFile, RuntimeDirectories(system.toPath, config.toPath, logs.toPath))
+  }
+
+  /**
+   * The development plugin and its declared external dependencies. Bundled plugins come from the SDK; unrelated
+   * plugins installed interactively in the backend's `custom-plugins` directory are not exposed to the frontend.
+   */
+  private lazy val clientPluginPath: String = {
+    // IntelliJ splits plugin.path literally, without unquoting it.
+    val developmentPlugin = IntellijRuntimeProperties.value(customArguments, "plugin.path")
+      .getOrElse(intellijVMOptionsBuilder.pluginPath.toString)
+    val bundledPlugins = intellijBaseDir.toPath.toAbsolutePath.normalize().resolve("plugins")
+    val dependencies = clientPluginRoots.filterNot(_.toPath.toAbsolutePath.normalize().startsWith(bundledPlugins))
+    (developmentPlugin +: dependencies.map(_.toString)).distinct.mkString(File.pathSeparator)
   }
 
   private def buildClientProperties(properties: (String, String)*): String =
@@ -181,26 +272,31 @@ class IdeaConfigBuilder(
     vmOptions: CustomIntellijVMOptions,
     programParams: String,
     envVars: Map[String, String],
+    vmOptionsBuilder: IntellijVMOptionsBuilder = intellijVMOptionsBuilder,
+    bootClasspath: Seq[File] = productInfoExtraDataProvider.bootClasspathJars,
+    mainClass: String = "com.intellij.idea.Main",
+    includeJpsLog: Boolean = true,
   ): String = {
     val envVarsSection = createEnvironmentVariablesSection(envVars)
-    val vmOptionsStr = buildRunVmOptionsString(vmOptions)
+    val vmOptionsStr = buildRunVmOptionsString(vmOptions, vmOptionsBuilder, bootClasspath)
     val moduleName = generateModuleName(sourceSetModuleSuffix =  "main")
 
     // We only run the "Build Artifacts" before lunch.
     // It transitively triggers the "Build" under the hood, ensuring incremental compilation of any changes.
     val buildArtifactsStepText = s"""<option name="BuildArtifacts" enabled="true"><artifact name="${xml(artifactName)}" /></option>"""
 
-    val logDirectory = intellijVMOptionsBuilder.devRuntimeDirectories.map(_.log.toFile)
+    val logDirectory = vmOptionsBuilder.devRuntimeDirectories.map(_.log.toFile)
       .getOrElse(dataDir / "system" / "log")
     val ideaLog = xml((logDirectory / "idea.log").toString)
     val jpsLog = xml((logDirectory / "build-log" / "build.log").toString)
+    val jpsLogFile = if (includeJpsLog) s"""<log_file alias="JPS LOG" path="$jpsLog" />""" else ""
 
     s"""<component name="ProjectRunConfigurationManager">
        |  <configuration default="false" name="${xml(configurationName)}" type="Application" factoryName="Application">
        |    $jreSettings
        |    <log_file alias="IJ LOG" path="$ideaLog" />
-       |    <log_file alias="JPS LOG" path="$jpsLog" />
-       |    <option name="MAIN_CLASS_NAME" value="com.intellij.idea.Main" />
+       |    $jpsLogFile
+       |    <option name="MAIN_CLASS_NAME" value="${xml(mainClass)}" />
        |    <module name="${xml(moduleName)}" />
        |    <option name="VM_PARAMETERS" value="$vmOptionsStr" />
        |    <RunnerSettings RunnerId="Debug">
@@ -221,11 +317,14 @@ class IdeaConfigBuilder(
        |</component>""".stripMargin
   }
 
-  private def buildRunVmOptionsString(vmOptions: CustomIntellijVMOptions): String = {
-    val bootClasspath = productInfoExtraDataProvider.bootClasspathJars.mkString(File.pathSeparator)
+  private def buildRunVmOptionsString(
+    vmOptions: CustomIntellijVMOptions,
+    builder: IntellijVMOptionsBuilder,
+    bootClasspath: Seq[File],
+  ): String = {
     val classpathOptions = ParsedJvmArgument.literals(Seq(
-      IntellijVMOptionsBuilder.PathClassLoaderOption, "-cp", bootClasspath))
-    val arguments = classpathOptions ++ intellijVMOptionsBuilder.buildArguments(vmOptions, forTests = false)
+      IntellijVMOptionsBuilder.PathClassLoaderOption, "-cp", bootClasspath.mkString(File.pathSeparator)))
+    val arguments = classpathOptions ++ builder.buildArguments(vmOptions, forTests = false)
     xml(JvmArgumentSerialization.intellijRunConfigurationArguments(arguments))
   }
 
