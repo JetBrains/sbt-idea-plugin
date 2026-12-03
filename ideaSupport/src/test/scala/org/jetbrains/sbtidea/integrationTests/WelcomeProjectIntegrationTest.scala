@@ -160,7 +160,9 @@ class WelcomeProjectIntegrationTest extends SbtIdeaPluginIntegrationTestBase wit
           ideaRunEnv = Map("PROBE" -> environmentValue), ideaTestEnv = Map("PROBE" -> environmentValue))).build()
       val name = if (forTests) "_template__of_JUnit.xml" else configurationKind match {
         case "additional" => "quoted-config-probe (extra).xml"
-        case "split" => "quoted-config-probe (split mode).xml"
+        // SDKs with standalone split support generate a Compound; their backend is a separate Application.
+        case "split" => Seq("quoted-config-probe (backend).xml", "quoted-config-probe (split mode).xml")
+          .find(file => (dotIdea / "runConfigurations" / file).isFile).get
         case _ => "quoted-config-probe.xml"
       }
       val xml = XML.loadFile(dotIdea / "runConfigurations" / name)
@@ -189,7 +191,9 @@ class WelcomeProjectIntegrationTest extends SbtIdeaPluginIntegrationTestBase wit
       } else {
         parsed shouldBe Seq(IntellijVMOptionsBuilder.PathClassLoaderOption, "-cp", classpath) ++
           builder.build(vmOptions, forTests = false, quoteValues = false) ++ additionalArguments ++
-          (if (configurationKind == "split") Seq("-Drdct.embedded.client.debug.port=7777") else Nil)
+          (if (configurationKind != "split") Nil
+          else if (name.contains("(backend)")) Seq("-Didea.required.plugins.id=com.jetbrains.remoteDevelopment")
+          else Seq("-Drdct.embedded.client.debug.port=7777"))
       }
     } else {
       val options = builder.build(vmOptions, forTests = forTests, quoteValues = false)
