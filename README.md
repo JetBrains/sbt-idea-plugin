@@ -1081,10 +1081,7 @@ sbt 'ideaSupport/testOnly org.jetbrains.sbtidea.runIdea.IdeaRunnerTest'
 
 #### Publishing
 
-Version tags automatically run **Build & Test**. Publishing is a separate manual
-promotion of a successful tagged build.
-
-The canonical release and recovery guide is `.teamcity/SbtIdeaPlugin/README.md`
-in the [TeamCity configuration repository](https://git.jetbrains.team/scl/tc-config-tools)
-(internal access required). Read it before preparing or publishing a release;
-use a local `tc-config-tools` checkout when available.
+Maintainers start releases manually in TeamCity after pushing a `vX.Y.Z` tag.
+For the release and recovery procedure, see `.teamcity/TagReleaseWorkflow.md` in
+the [TeamCity configuration repository](https://git.jetbrains.team/scl/tc-config-tools)
+(internal access required).
