@@ -112,6 +112,8 @@ object IntellijVersionUtils {
     case IntelliJPlatform.PyCharmProfessional => IntelliJProductCoordinates("com/jetbrains/intellij/pycharm", "pycharmPY")
     case IntelliJPlatform.CLion => IntelliJProductCoordinates("com/jetbrains/intellij/clion", "clion")
     case IntelliJPlatform.MPS => IntelliJProductCoordinates("com/jetbrains/mps", "mps")
+    case IntelliJPlatform.JetBrainsLight =>
+      throw new IllegalArgumentException(s"${platform.name} isn't published yet")
   }
 
   private def isReleaseBuildAvailable(

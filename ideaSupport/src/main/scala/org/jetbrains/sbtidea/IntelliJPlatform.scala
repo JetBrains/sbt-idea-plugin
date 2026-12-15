@@ -53,4 +53,13 @@ object IntelliJPlatform {
     override def edition: String = name
     override def platformPrefix: String = ""
   }
+
+  /**
+   * @see https://github.com/JetBrains/intellij-community/blob/0d379ab5abbc7f31749ed036d4ffb9a027c52605/tools/intellij.tools.ide.starter/src/com/intellij/ide/starter/models/IdeInfoType.kt#L30
+   */
+  object JetBrainsLight extends IntelliJPlatform {
+    override val name: String = "unified-ide"
+    override def edition: String = "JB"
+    override def platformPrefix: String = "Light"
+  }
 }

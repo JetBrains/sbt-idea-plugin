@@ -30,7 +30,7 @@ class PluginRepoUtilsTest extends AnyFeatureSpecLike with BeforeAndAfterAll {
   Feature("getPluginDownloadURL") {
     val buildInfo = BuildInfo("1.2.3", IntelliJPlatform.Idea)
 
-    def getUrlString(pluginInfo: IntellijPlugin.Id): String = {
+    def getUrlString(pluginInfo: IntellijPlugin.Id, buildInfo: BuildInfo = buildInfo): String = {
       val baseDir = Files.createTempDirectory("PluginRepoUtilsTest_baseDir")
       val downloadDir = Files.createTempDirectory("PluginRepoUtilsTest_downloadDir")
 
@@ -52,6 +52,10 @@ class PluginRepoUtilsTest extends AnyFeatureSpecLike with BeforeAndAfterAll {
 
     Scenario("id") {
       getUrlString(IntellijPlugin.Id("plugin-id", None, None)) shouldBe "https://plugins.jetbrains.com/pluginManager?action=download&noStatistic=true&id=plugin-id&build=IU-11.22.33-actual"
+    }
+
+    Scenario("id for JetBrains Light") {
+      getUrlString(IntellijPlugin.Id("plugin-id", None, None), BuildInfo("1.2.3", IntelliJPlatform.JetBrainsLight)) shouldBe "https://plugins.jetbrains.com/pluginManager?action=download&noStatistic=true&id=plugin-id&build=JB-11.22.33-actual"
     }
 
     Scenario("id with chanel") {

@@ -52,6 +52,17 @@ class JbIdeaRepoArtifactResolverTest extends AnyFunSuite with Matchers with Idea
     urls.head should include ("/com/jetbrains/intellij/pycharm/pycharmPY/LATEST-EAP-SNAPSHOT/pycharmPY-LATEST-EAP-SNAPSHOT.zip")
   }
 
+  test("JetBrains Light isn't resolved from the IntelliJ repository") {
+    val artifacts = createResolver.resolve(BuildInfo("271.5330", IntelliJPlatform.JetBrainsLight))
+    val error = the[IllegalArgumentException] thrownBy artifacts.head.dlUrl
+    error.getMessage should include (s"${IntelliJPlatform.JetBrainsLight.name} isn't published")
+  }
+
+  test("the JetBrains Light sources archive is named after the platform") {
+    IdeaSourcesInstaller.platformSourcesArchiveName(BuildInfo("271.5330", IntelliJPlatform.JetBrainsLight)) shouldBe
+      s"${IntelliJPlatform.JetBrainsLight.name}-271.5330-sources.zip"
+  }
+
   test("deprecated aliases preserve old artifact coordinates") {
     val deprecatedPlatforms = Seq[(IntelliJPlatform, String)](
       IntelliJPlatform.IdeaCommunity -> "ideaIC",

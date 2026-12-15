@@ -231,6 +231,7 @@ class IdeaVmOptionsTest extends AnyFunSuite with Matchers with TmpDirUtils {
     assertNoWelcomeProjects(IntelliJPlatform.PyCharm)
     assertNoWelcomeProjects(IntelliJPlatform.CLion)
     assertNoWelcomeProjects(IntelliJPlatform.MPS)
+    assertNoWelcomeProjects(IntelliJPlatform.JetBrainsLight)
   }
 
   test("legacy IDEA edition aliases also default the welcome project path") {
