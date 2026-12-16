@@ -34,6 +34,9 @@ private[sbtidea] final class CheckoutRuntimeDirectories private (
 
   private def runtimeDirectory(buildId: String, purpose: String): Path = {
     CheckoutRuntimeDirectories.validateBuildId(buildId)
+    // Keep the Scala TeamCity test cleanup pattern in sync with this layout:
+    // https://jetbrains.team/p/ij/repositories/ultimate-teamcity-config/files/263/.teamcity/src/scala/infrastructure/Cleaning.kt
+    // https://jetbrains.team/p/ij/repositories/ultimate/files/master/.teamcity/src/scala/infrastructure/Cleaning.kt
     runtimeRoot.resolve(buildId).resolve(checkoutHash).resolve(purpose)
   }
 
